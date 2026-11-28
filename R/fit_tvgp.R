@@ -5,9 +5,12 @@ write_csv <- function(x, path) utils::write.csv(x, path, row.names = FALSE, na =
 
 # Settings used in the paper. Storm surge uses the inverse-gamma covariance prior and the
 # optimizer settings of Supplementary Section B.1; all other experiments use the truncated
-# jointly robust prior (a = 0.2, b = 1, g_min = 1e-6).
-tvgp_settings <- function(experiment, rep, m = 30L, n_particles = 5000L, cores = 16L) {
+# jointly robust prior (a = 0.2, b = 1, g_min = 1e-6). The minimum leaf size equals m unless
+# it is given separately (the conditioning-set study varies m with the leaf size held at 30).
+tvgp_settings <- function(experiment, rep, m = 30L, n_particles = 5000L, cores = 16L,
+                          min_leaf_size = NULL) {
   s <- list(n_particles = as.integer(n_particles), m = as.integer(m), nu = 2.5,
+    min_leaf_size = as.integer(if (is.null(min_leaf_size)) m else min_leaf_size),
     cores = as.integer(cores), n_draws = 300L,
     seed_fit = 50000L + rep, seed_predict = 21000L + rep,
     n_candidates_per_axis = 10L, root_maxit = 600L, full_maxit = 400L,
@@ -37,7 +40,7 @@ fit_global_model <- function(data, s) {
     cov_prior = s$cov_prior, cov_prior_control = s$cov_prior_control,
     leaf_prior_spec = TVGP_leaf_prior_spec(s$leaf_prior_control), maxit = s$root_maxit, hessian = TRUE)
   if (isTRUE(root$optimization_failed)) stop("Global GP optimization failed: ", root$optimization_failure_reason)
-  p <- TVGP_init_particle(root, N, s$m); p$nodes[[1]]$terminal <- TRUE
+  p <- TVGP_init_particle(root, N, s$min_leaf_size); p$nodes[[1]]$terminal <- TRUE
   list(final_particles = list(p), history_weights = list(1), diagnostics = list(), root_fit_diagnostics = root)
 }
 
@@ -80,7 +83,7 @@ run_tvgp <- function(method, data, s, outdir) {
     fit <- if (method %in% c("global_vecchia", "global_dense")) fit_global_model(data, s) else
       do.call(TVGP_SMC, c(list(data$y, data$X, n_particles = s$n_particles, nu = s$nu,
         m_vecchia = s$m, alpha = 0.95, beta = 0.5, n_candidates_per_axis = s$n_candidates_per_axis,
-        min_leaf_size = s$m, root_maxit = s$root_maxit, full_maxit = s$full_maxit, hessian = TRUE,
+        min_leaf_size = s$min_leaf_size, root_maxit = s$root_maxit, full_maxit = s$full_maxit, hessian = TRUE,
         ordering = "global", exact_nn_fallback = TRUE, parallel_cores = s$cores,
         store_history_particles = FALSE, store_step_particle_diagnostics = FALSE,
         cov_prior = s$cov_prior, cov_prior_control = s$cov_prior_control,
@@ -106,4 +109,55 @@ run_tvgp <- function(method, data, s, outdir) {
     if (!is.null(pred)) predictions[[mode]] <- c(pred, list(fit_s = fit_s, pred_s = pred_s))
   }
   list(predictions = predictions, fit_s = fit_s, settings = s)
+}
+
+# Fixed-partition arm of the conditioning-set study: keep the trees and weights of a fitted
+# population and refit every leaf's covariance parameters with the conditioning-set size s$m.
+# A leaf shared by several trees is fitted once. Each tree's new log marginal likelihood is
+# stored in refit_log_marginal; the weights are not changed.
+refit_fixed_population <- function(fit, data, s) {
+  N <- nrow(data$X)
+  ctx <- TVGP_prepare_context(data$X, s$m, ordering = "global", exact_nn_fallback = TRUE, verbose = FALSE)
+  leaf_prior_spec <- TVGP_leaf_prior_spec(s$leaf_prior_control)
+  gradient_tol <- if (is.null(s$smc_options$optimizer_gradient_tol)) 1e-3 else s$smc_options$optimizer_gradient_tol
+  newton_maxit <- if (is.null(s$smc_options$optimizer_newton_maxit)) 20L else s$smc_options$optimizer_newton_maxit
+  fitted <- new.env(parent = emptyenv())
+  refit_leaf <- function(indices) {
+    key <- digest::digest(sort(as.integer(indices)), algo = "sha256")
+    if (is.null(fitted[[key]])) {
+      f <- TVGP_optimize_node_with_retries(data$y, data$X, indices, s$nu, s$m, ctx,
+        cov_prior = s$cov_prior, cov_prior_control = s$cov_prior_control,
+        leaf_prior_spec = leaf_prior_spec,
+        maxit = if (length(indices) == N) s$root_maxit else s$full_maxit, hessian = TRUE,
+        optimizer_gradient_tol = gradient_tol, newton_maxit = newton_maxit)
+      if (isTRUE(f$optimization_failed))
+        stop("Leaf refit failed: ", f$optimization_failure_reason)
+      fitted[[key]] <- f
+    }
+    fitted[[key]]
+  }
+  fit$final_particles <- lapply(fit$final_particles, function(p) {
+    for (i in which(vapply(p$nodes, function(z) isTRUE(z$is_leaf), logical(1)))) {
+      old <- p$nodes[[i]]
+      p$nodes[[i]] <- TVGP_make_node(old$id, old$indices, refit_leaf(old$indices), old$depth,
+        old$key, terminal = old$terminal, terminal_reason = old$terminal_reason)
+    }
+    p
+  })
+  fit$refit_log_marginal <- vapply(fit$final_particles, TVGP_tree_log_marginal_likelihood, numeric(1))
+  fit$refit_m <- s$m
+  fit$refit_unique_leaves <- length(ls(fitted))
+  fit
+}
+
+run_fixed_tree <- function(base_dir, data, s, outdir) {
+  dir.create(outdir, recursive = TRUE, showWarnings = FALSE)
+  base <- readRDS(file.path(base_dir, "fitted_population.rds"))
+  set.seed(s$seed_fit)
+  fit_s <- system.time(fit <- refit_fixed_population(base, data, s))[["elapsed"]]
+  saveRDS(fit, file.path(outdir, "fitted_population.rds"))
+  write_csv(TVGP_leaf_covariance_summary(fit, data$y), file.path(outdir, "leaf_parameters.csv"))
+  pred_s <- system.time(pred <- predict_population(fit, data, s, "pointwise"))[["elapsed"]]
+  list(predictions = list(pointwise = c(pred, list(fit_s = fit_s, pred_s = pred_s))),
+       fit_s = fit_s, settings = s)
 }

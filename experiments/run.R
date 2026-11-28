@@ -14,6 +14,10 @@
 #             --size n,nt     smaller training and test sets, for a quick check of the setup
 #             --data-rep R    dataset replication, when it differs from rep (Supplement C.2 fits
 #                             ten seeds to the dataset of replication 1)
+#             --m M           conditioning-set size (default 30, or 70 for storm surge)
+#             --min-leaf L    minimum leaf size (default equal to m)
+#             --fixed-tree D  tvgp only: keep the trees and weights in D/fitted_population.rds and
+#                             refit every leaf with --m (fixed-partition arm of the m study)
 #
 # Storm surge requires STORMSURGE_DATA_PATH (see README); its competitors are in storm_surge/.
 
@@ -34,7 +38,13 @@ size <- option("size", NA)
 data <- make_dataset(experiment, as.integer(option("data-rep", rep)),
                      if (is.na(size)) NULL else as.integer(strsplit(size, ",")[[1]]))
 cores <- as.integer(option("cores", 16L))
-out <- option("out", file.path(root, "results", experiment, method, sprintf("rep%03d", rep)))
+m <- as.integer(option("m", data$m))
+min_leaf <- option("min-leaf", NA)
+min_leaf <- if (is.na(min_leaf)) NULL else as.integer(min_leaf)
+fixed_tree <- option("fixed-tree", NA)
+if (!is.na(fixed_tree) && method != "tvgp") stop("--fixed-tree applies to tvgp only")
+label <- paste0(method, if (m != data$m) paste0("_m", m) else "", if (!is.na(fixed_tree)) "_fixedtree" else "")
+out <- option("out", file.path(root, "results", experiment, label, sprintf("rep%03d", rep)))
 dir.create(out, recursive = TRUE, showWarnings = FALSE)
 
 if (method %in% c("tvgp", "global_vecchia", "treed_dense", "global_dense")) {
@@ -42,25 +52,27 @@ if (method %in% c("tvgp", "global_vecchia", "treed_dense", "global_dense")) {
   source(file.path(root, "tvgp/tvgp_smc.R"))
   if (method %in% c("treed_dense", "global_dense")) source(file.path(root, "tvgp/dense_backend.R"))
   source(file.path(root, "R/fit_tvgp.R"))
-  s <- tvgp_settings(experiment, rep, m = data$m,
+  s <- tvgp_settings(experiment, rep, m = m, min_leaf_size = min_leaf,
                      n_particles = as.integer(option("particles", 5000L)), cores = cores)
   jr <- option("jr", NA)
   if (!is.na(jr)) {
     v <- as.numeric(strsplit(jr, ",")[[1]])
     s$cov_prior_control[c("jr_a", "jr_b", "g_min")] <- as.list(v)
   }
-  result <- run_tvgp(method, data, s, out)
+  result <- if (is.na(fixed_tree)) run_tvgp(method, data, s, out) else run_fixed_tree(fixed_tree, data, s, out)
   predictions <- result$predictions
 } else {
   source(file.path(root, "R/competitors.R"))
   data$seed_fit <- 50000L + rep; data$seed_predict <- 21000L + rep
-  result <- run_baseline(method, data, list(m = data$m, nu = 2.5, cores = cores), out)
+  result <- run_baseline(method, data, list(m = m, nu = 2.5, cores = cores), out)
   predictions <- list(pointwise = result[c("mean", "draws", "fit_s", "pred_s")])
 }
 
 metrics <- do.call(rbind, lapply(names(predictions), function(mode) {
   p <- predictions[[mode]]
   data.frame(experiment = experiment, method = method, rep = rep, prediction_mode = mode,
+             m = m, min_leaf_size = if (is.null(min_leaf)) m else min_leaf,
+             fixed_tree = !is.na(fixed_tree),
              group_metric_values(data, p), Fit_s = p$fit_s, Pred_s = p$pred_s,
              Time_s = p$fit_s + p$pred_s, n_train = nrow(data$X))
 }))
