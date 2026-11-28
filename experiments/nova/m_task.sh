@@ -21,6 +21,9 @@ case "$arm" in
   relearn) out="$RUN_DIR/relearn_m$m/rep$r" ;;
   *) echo "Unknown arm: $arm" >&2; exit 2 ;;
 esac
+mkdir -p "$out"
+{ hostname; grep -m1 'model name' /proc/cpuinfo; } > "$out/host.txt"
 cd "$SNAP"
-Rscript experiments/run.R ablation_n2000 tvgp "$rep" --m "$m" --min-leaf 30 \
+/usr/bin/time -v -o "$out/resource_usage.txt" \
+  Rscript experiments/run.R ablation_n2000 tvgp "$rep" --m "$m" --min-leaf 30 \
   --cores "${SLURM_CPUS_PER_TASK:-4}" --out "$out" ${extra[@]+"${extra[@]}"}

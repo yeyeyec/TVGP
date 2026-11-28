@@ -35,5 +35,6 @@ for m in 15 60; do
   printf 'relearn,%s,%s\n' "$m" "$id" >> "$RUN_DIR/jobs.csv"
 done
 git -C "$SNAP" rev-parse HEAD > "$RUN_DIR/commit.txt"
+env | grep '^SBATCH_' > "$RUN_DIR/sbatch_env.txt" || true
 cat "$RUN_DIR/jobs.csv"
 echo "Results: $RUN_DIR"

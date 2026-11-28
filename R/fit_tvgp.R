@@ -113,40 +113,41 @@ run_tvgp <- function(method, data, s, outdir) {
 
 # Fixed-partition arm of the conditioning-set study: keep the trees and weights of a fitted
 # population and refit every leaf's covariance parameters with the conditioning-set size s$m.
-# A leaf shared by several trees is fitted once. Each tree's new log marginal likelihood is
-# stored in refit_log_marginal; the weights are not changed.
+# Each distinct leaf is fitted once, in parallel over s$cores, with the optimizer settings of
+# the SMC run. Each tree's new log marginal likelihood is stored in refit_log_marginal; the
+# weights are not changed.
 refit_fixed_population <- function(fit, data, s) {
   N <- nrow(data$X)
+  opt <- function(name, default) if (is.null(s$smc_options[[name]])) default else s$smc_options[[name]]
   ctx <- TVGP_prepare_context(data$X, s$m, ordering = "global", exact_nn_fallback = TRUE, verbose = FALSE)
+  ctx$optimizer_factr <- s$smc_options$optimizer_factr
+  if (isTRUE(s$smc_options$zero_fast_start)) ctx$zero_fast_start <- TRUE
   leaf_prior_spec <- TVGP_leaf_prior_spec(s$leaf_prior_control)
-  gradient_tol <- if (is.null(s$smc_options$optimizer_gradient_tol)) 1e-3 else s$smc_options$optimizer_gradient_tol
-  newton_maxit <- if (is.null(s$smc_options$optimizer_newton_maxit)) 20L else s$smc_options$optimizer_newton_maxit
-  fitted <- new.env(parent = emptyenv())
-  refit_leaf <- function(indices) {
-    key <- digest::digest(sort(as.integer(indices)), algo = "sha256")
-    if (is.null(fitted[[key]])) {
-      f <- TVGP_optimize_node_with_retries(data$y, data$X, indices, s$nu, s$m, ctx,
-        cov_prior = s$cov_prior, cov_prior_control = s$cov_prior_control,
-        leaf_prior_spec = leaf_prior_spec,
-        maxit = if (length(indices) == N) s$root_maxit else s$full_maxit, hessian = TRUE,
-        optimizer_gradient_tol = gradient_tol, newton_maxit = newton_maxit)
-      if (isTRUE(f$optimization_failed))
-        stop("Leaf refit failed: ", f$optimization_failure_reason)
-      fitted[[key]] <- f
-    }
-    fitted[[key]]
-  }
+  is_leaf <- function(p) which(vapply(p$nodes, function(z) isTRUE(z$is_leaf), logical(1)))
+  key <- function(indices) digest::digest(sort(as.integer(indices)), algo = "sha256")
+  leaves <- list()
+  for (p in fit$final_particles) for (i in is_leaf(p)) leaves[[key(p$nodes[[i]]$indices)]] <- p$nodes[[i]]$indices
+  fits <- TVGP_parallel_lapply(leaves, function(indices)
+    TVGP_optimize_node_with_retries(data$y, data$X, indices, s$nu, s$m, ctx,
+      cov_prior = s$cov_prior, cov_prior_control = s$cov_prior_control,
+      leaf_prior_spec = leaf_prior_spec,
+      maxit = if (length(indices) == N) s$root_maxit else s$full_maxit, hessian = TRUE,
+      optimizer_gradient_tol = opt("optimizer_gradient_tol", 1e-3),
+      newton_maxit = opt("optimizer_newton_maxit", 20L)), cores = s$cores)
+  names(fits) <- names(leaves)
+  failed <- vapply(fits, function(f) !is.list(f) || isTRUE(f$optimization_failed), logical(1))
+  if (any(failed)) stop(sum(failed), " of ", length(fits), " leaf refits failed")
   fit$final_particles <- lapply(fit$final_particles, function(p) {
-    for (i in which(vapply(p$nodes, function(z) isTRUE(z$is_leaf), logical(1)))) {
+    for (i in is_leaf(p)) {
       old <- p$nodes[[i]]
-      p$nodes[[i]] <- TVGP_make_node(old$id, old$indices, refit_leaf(old$indices), old$depth,
+      p$nodes[[i]] <- TVGP_make_node(old$id, old$indices, fits[[key(old$indices)]], old$depth,
         old$key, terminal = old$terminal, terminal_reason = old$terminal_reason)
     }
     p
   })
   fit$refit_log_marginal <- vapply(fit$final_particles, TVGP_tree_log_marginal_likelihood, numeric(1))
   fit$refit_m <- s$m
-  fit$refit_unique_leaves <- length(ls(fitted))
+  fit$refit_unique_leaves <- length(fits)
   fit
 }
 
