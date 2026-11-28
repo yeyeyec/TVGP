@@ -1168,7 +1168,13 @@ TVGP_optimize_node_with_retries <- function(
     max_attempts = 12L,
     optimizer_gradient_tol = 1e-3,
     optimizer_boundary_tol = 1e-6,
-    newton_maxit = 20L, init_theta = NULL, multistart = NULL) {
+    newton_maxit = 20L, init_theta = NULL, multistart = NULL,
+    node_data = NULL) {
+  # node_data replaces the likelihood structure of the subset `indices`; the
+  # shared-parameter fit of R/fit_tvgp.R passes the leaves of a tree stacked.
+  if (!is.null(node_data) && (!is.null(multistart) || !is.null(ctx$fit_cache))) {
+    stop("node_data cannot be combined with multistart or the fitted-node cache.")
+  }
   if (!is.null(ctx$fit_cache) && !identical(ctx$fit_cache$data_hash,
       digest::digest(list(y, X), algo = "sha256"))) {
     stop("The fitted-node cache belongs to different data.")
@@ -1182,7 +1188,7 @@ TVGP_optimize_node_with_retries <- function(
     optimizer_factr = ctx$optimizer_factr, zero_fast_start = ctx$zero_fast_start)
   cached <- TVGP_cache_read(ctx$fit_cache, identity)
   if (!is.null(cached)) return(cached)
-  node_data <- TVGP_prepare_node_data(y, X, indices, m, ctx)
+  if (is.null(node_data)) node_data <- TVGP_prepare_node_data(y, X, indices, m, ctx)
   attempt_row <- function(fit, attempt, label, init_theta, phi_bounds,
                           nugget_bounds) {
     data.frame(

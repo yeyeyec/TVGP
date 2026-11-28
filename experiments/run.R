@@ -5,6 +5,7 @@
 # experiment  sim1, smooth2d, ns10_axis, ns10_rotated, ablation_n500, ablation_n1000,
 #             ablation_n2000, zero30, zero70, noise70, storm_n10000, storm_full
 # method      tvgp | global_vecchia | treed_dense | global_dense (TVGP and ablation arms)
+#             shared_leaves | separate_leaves (fixed-partition comparison; need --fixed-tree)
 #             tgp | deepgp | scaled_vecchia | spgp | jumpgp | lagp | sgv (competitors)
 # rep         replication 1-10; it sets the data seed and the fitting seeds.
 # options     --particles N   number of SMC particles (default 5000; Supplement C.2 varies it)
@@ -16,8 +17,9 @@
 #                             ten seeds to the dataset of replication 1)
 #             --m M           conditioning-set size (default 30, or 70 for storm surge)
 #             --min-leaf L    minimum leaf size (default equal to m)
-#             --fixed-tree D  tvgp only: keep the trees and weights in D/fitted_population.rds and
-#                             refit every leaf with --m (fixed-partition arm of the m study)
+#             --fixed-tree D  a fitted population D/fitted_population.rds. tvgp: keep its trees
+#                             and weights and refit every leaf with --m (m study).
+#                             shared_leaves, separate_leaves: use its highest-weight tree.
 #
 # Storm surge requires STORMSURGE_DATA_PATH (see README); its competitors are in storm_surge/.
 
@@ -42,12 +44,16 @@ m <- as.integer(option("m", data$m))
 min_leaf <- option("min-leaf", NA)
 min_leaf <- if (is.na(min_leaf)) NULL else as.integer(min_leaf)
 fixed_tree <- option("fixed-tree", NA)
-if (!is.na(fixed_tree) && method != "tvgp") stop("--fixed-tree applies to tvgp only")
-label <- paste0(method, if (m != data$m) paste0("_m", m) else "", if (!is.na(fixed_tree)) "_fixedtree" else "")
+partition_methods <- c("shared_leaves", "separate_leaves")
+if (!is.na(fixed_tree) && !method %in% c("tvgp", partition_methods))
+  stop("--fixed-tree applies to tvgp, shared_leaves and separate_leaves")
+if (is.na(fixed_tree) && method %in% partition_methods) stop(method, " requires --fixed-tree")
+label <- paste0(method, if (m != data$m) paste0("_m", m) else "",
+                if (!is.na(fixed_tree) && method == "tvgp") "_fixedtree" else "")
 out <- option("out", file.path(root, "results", experiment, label, sprintf("rep%03d", rep)))
 dir.create(out, recursive = TRUE, showWarnings = FALSE)
 
-if (method %in% c("tvgp", "global_vecchia", "treed_dense", "global_dense")) {
+if (method %in% c("tvgp", "global_vecchia", "treed_dense", "global_dense", partition_methods)) {
   if (startsWith(experiment, "storm_")) options(tvgp.parallel_backend = "threads")
   source(file.path(root, "tvgp/tvgp_smc.R"))
   if (method %in% c("treed_dense", "global_dense")) source(file.path(root, "tvgp/dense_backend.R"))
@@ -59,7 +65,8 @@ if (method %in% c("tvgp", "global_vecchia", "treed_dense", "global_dense")) {
     v <- as.numeric(strsplit(jr, ",")[[1]])
     s$cov_prior_control[c("jr_a", "jr_b", "g_min")] <- as.list(v)
   }
-  result <- if (is.na(fixed_tree)) run_tvgp(method, data, s, out) else run_fixed_tree(fixed_tree, data, s, out)
+  result <- if (method %in% partition_methods) run_fixed_partition(method, fixed_tree, data, s, out) else
+    if (is.na(fixed_tree)) run_tvgp(method, data, s, out) else run_fixed_tree(fixed_tree, data, s, out)
   predictions <- result$predictions
 } else {
   source(file.path(root, "R/competitors.R"))

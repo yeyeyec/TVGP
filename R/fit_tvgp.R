@@ -162,3 +162,81 @@ run_fixed_tree <- function(base_dir, data, s, outdir) {
   list(predictions = list(pointwise = c(pred, list(fit_s = fit_s, pred_s = pred_s))),
        fit_s = fit_s, settings = s)
 }
+
+# Fixed-partition comparison: the highest-weight tree of a fitted population, with separate
+# leaf parameters ("separate_leaves": the TVGP leaves, refitted with s$m) or one covariance,
+# mean and variance parameter set shared by all leaves ("shared_leaves"). Leaves are
+# independent in both, and each point's neighbours are taken from its own leaf in the global
+# maximin order, as in TVGP. The global Vecchia GP (method "global_vecchia") completes it.
+map_tree <- function(fit) {
+  w <- tail(fit$history_weights, 1)[[1]]
+  list(final_particles = fit$final_particles[which.max(w)], history_weights = list(1),
+       map_weight = max(w))
+}
+
+# Stack the leaves' likelihood structures: neighbour positions are shifted by the leaf's
+# offset, so each leaf starts a new block and no point conditions on another leaf. The
+# Vecchia likelihood of the stack is the product of the leaf likelihoods with one theta, and
+# the conjugate mean and variance are integrated over all leaves together.
+fit_shared_leaves <- function(tree, data, s) {
+  p <- tree$final_particles[[1]]
+  ctx <- TVGP_prepare_context(data$X, s$m, ordering = "global", exact_nn_fallback = TRUE, verbose = FALSE)
+  ctx$optimizer_factr <- s$smc_options$optimizer_factr
+  if (isTRUE(s$smc_options$zero_fast_start)) ctx$zero_fast_start <- TRUE
+  opt <- function(name, default) if (is.null(s$smc_options[[name]])) default else s$smc_options[[name]]
+  leaf_idx <- which(vapply(p$nodes, function(z) isTRUE(z$is_leaf), logical(1)))
+  parts <- lapply(p$nodes[leaf_idx], function(z) TVGP_prepare_node_data(data$y, data$X, z$indices, s$m, ctx))
+  sizes <- vapply(parts, function(d) length(d$ord_indices), integer(1))
+  offsets <- c(0L, cumsum(sizes))[seq_along(parts)]
+  shift <- function(d, o) {
+    M <- d$nn_mat
+    used <- col(M) <= d$nn_count
+    M[used] <- M[used] + o
+    M[!used] <- 0
+    M
+  }
+  node_data <- list(y_ord = unlist(lapply(parts, `[[`, "y_ord")),
+    X_ord = do.call(rbind, lapply(parts, `[[`, "X_ord")),
+    nn_mat = do.call(rbind, Map(shift, parts, offsets)),
+    nn_count = as.integer(unlist(lapply(parts, `[[`, "nn_count"))),
+    ord_indices = unlist(lapply(parts, `[[`, "ord_indices")))
+  shared <- TVGP_optimize_node_with_retries(data$y, data$X, node_data$ord_indices, s$nu, s$m, ctx,
+    cov_prior = s$cov_prior, cov_prior_control = s$cov_prior_control,
+    leaf_prior_spec = TVGP_leaf_prior_spec(s$leaf_prior_control),
+    maxit = s$root_maxit, hessian = TRUE,
+    optimizer_gradient_tol = opt("optimizer_gradient_tol", 1e-3),
+    newton_maxit = opt("optimizer_newton_maxit", 20L), node_data = node_data)
+  if (isTRUE(shared$optimization_failed)) stop("Shared-parameter fit failed: ", shared$optimization_failure_reason)
+  for (k in seq_along(leaf_idx)) {
+    old <- p$nodes[[leaf_idx[k]]]
+    f <- shared
+    f$ord_indices <- parts[[k]]$ord_indices
+    f$n_train <- sizes[k]
+    f$y_mean <- mean(parts[[k]]$y_ord); f$y_sd <- stats::sd(parts[[k]]$y_ord)
+    f$y_zero_frac <- mean(abs(parts[[k]]$y_ord) <= 1e-12)
+    f$log_evidence <- NA_real_
+    p$nodes[[leaf_idx[k]]] <- TVGP_make_node(old$id, old$indices, f, old$depth, old$key,
+      terminal = old$terminal, terminal_reason = old$terminal_reason)
+  }
+  tree$final_particles <- list(p)
+  tree$shared_fit <- shared[setdiff(names(shared), "ord_indices")]
+  tree
+}
+
+run_fixed_partition <- function(method, base_dir, data, s, outdir) {
+  dir.create(outdir, recursive = TRUE, showWarnings = FALSE)
+  tree <- map_tree(readRDS(file.path(base_dir, "fitted_population.rds")))
+  set.seed(s$seed_fit)
+  fit_s <- system.time(fit <- if (method == "shared_leaves") fit_shared_leaves(tree, data, s) else
+    refit_fixed_population(tree, data, s))[["elapsed"]]
+  saveRDS(fit, file.path(outdir, "fitted_population.rds"))
+  p <- fit$final_particles[[1]]
+  write_csv(data.frame(method = method, map_weight = fit$map_weight,
+    n_leaves = sum(vapply(p$nodes, function(z) isTRUE(z$is_leaf), logical(1))),
+    log_evidence = if (method == "shared_leaves") fit$shared_fit$log_evidence else
+      TVGP_tree_log_marginal_likelihood(p)), file.path(outdir, "partition.csv"))
+  write_csv(TVGP_leaf_covariance_summary(fit, data$y), file.path(outdir, "leaf_parameters.csv"))
+  pred_s <- system.time(pred <- predict_population(fit, data, s, "pointwise"))[["elapsed"]]
+  list(predictions = list(pointwise = c(pred, list(fit_s = fit_s, pred_s = pred_s))),
+       fit_s = fit_s, settings = s)
+}
