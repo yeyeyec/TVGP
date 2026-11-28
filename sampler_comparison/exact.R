@@ -79,9 +79,16 @@ cat(sprintf("%d regions, %d region-depth states\n", length(region_keys), length(
 # fails the checks is recorded and given zero evidence (the samplers stop on such a region).
 t0 <- proc.time()[["elapsed"]]
 nodes <- mget(region_keys, envir = regions)
-scores <- s$TVGP_parallel_lapply(nodes, function(node)
+scores_file <- option("scores", NA)
+scores <- if (!is.na(scores_file)) {
+  saved <- readRDS(scores_file)
+  if (!setequal(names(saved), region_keys)) stop("The saved scores belong to other regions.")
+  saved[region_keys]
+} else s$TVGP_parallel_lapply(nodes, function(node)
   tryCatch(s$fit_record(node, target)[["logPhi"]], error = function(e) conditionMessage(e)),
   cores = cores, mc_preschedule = FALSE)
+names(scores) <- region_keys
+saveRDS(scores, file.path(out, "region_scores.rds"))
 failed <- !vapply(scores, function(z) is.numeric(z) && length(z) == 1L && is.finite(z), logical(1))
 PHI <- new.env(hash = TRUE, parent = emptyenv())
 for (i in seq_along(region_keys)) assign(region_keys[i], if (failed[i]) -Inf else scores[[i]], envir = PHI)
@@ -167,6 +174,44 @@ tree_logpost <- function(compact) {
   walk(1L, root_key)
 }
 
+# Leaf regions of a compact tree, and the exact posterior probability of a partition (a set of
+# leaf regions): the recursion restricted to trees whose leaves are exactly those regions. A
+# partition can have several tree representations (the same rectangles reached by splitting
+# on x1 and then x2, or on x2 and then x1), so the posterior of the root split can be bimodal
+# while the posterior of the partition is not.
+tree_leaf_regions <- function(compact) {
+  walk <- function(id, k) {
+    st <- get(k, states)
+    hit <- if (nrow(compact)) match(id, compact[, "node"]) else NA
+    if (is.na(hit)) return(st$region)
+    i <- which(st$splits$axis == compact[hit, "axis"] &
+               abs(st$splits$cut - compact[hit, "cut"]) <= cfg$split_tol)
+    if (length(i) != 1L) return(NA_character_)
+    c(walk(2L * id, st$splits$left[i]), walk(2L * id + 1L, st$splits$right[i]))
+  }
+  sort(walk(1L, root_key))
+}
+partition_log_prob <- function(leaf_regions) {
+  rects <- lapply(leaf_regions, function(k) get(k, envir = regions))
+  memo <- new.env(hash = TRUE, parent = emptyenv())
+  z <- function(k) {
+    if (exists(k, memo, inherits = FALSE)) return(get(k, envir = memo))
+    st <- get(k, states)
+    node <- get(st$region, envir = regions)
+    out <- if (st$region %in% leaf_regions) stay_term(st) else {
+      inside <- vapply(rects, function(r) all(r$lower >= node$lower - 1e-12 & r$upper <= node$upper + 1e-12), TRUE)
+      apart <- vapply(rects, function(r) any(r$upper <= node$lower + 1e-12 | r$lower >= node$upper - 1e-12), TRUE)
+      if (!all(inside | apart) || !st$splittable) -Inf else
+        lse(log(rho(st$depth)) + st$splits$log_prior + vapply(seq_len(nrow(st$splits)),
+          function(i) z(st$splits$left[i]) + z(st$splits$right[i]), numeric(1)))
+    }
+    assign(k, out, envir = memo)
+    out
+  }
+  z(root_key) - Z0
+}
+partition_cache <- new.env(hash = TRUE, parent = emptyenv())
+
 # 5. Sampler estimates from saved runs and, optionally, from a new SMC run.
 results <- list()
 if (!is.na(runs)) for (r in 1:10) for (method in c("smc", "rjmcmc")) {
@@ -185,6 +230,7 @@ if (smc_n > 0L) {
     result = s$run_smc(target, smc_n), same = c(data = TRUE, config = TRUE))
 }
 root_rows <- list(); child_est <- list(); leaf_rows <- list(); tree_rows <- list(); run_rows <- list()
+part_rows <- list()
 map_root <- exact_root[-1L, ][which.max(exact_root$prob[-1L]), ]
 for (nm in names(results)) {
   z <- results[[nm]]
@@ -208,6 +254,13 @@ for (nm in names(results)) {
       axis = child[, 1], cut = child[, 2], weight = w[at_map] / sum(w[at_map]))
   }
   leaf_rows[[nm]] <- data.frame(method = z$method, run = z$run, leaves = tc$leaves, weight = w)
+  pkeys <- vapply(td, function(m) paste(tree_leaf_regions(m), collapse = ";"), "")
+  for (pk in unique(pkeys)) if (!exists(pk, partition_cache, inherits = FALSE))
+    assign(pk, partition_log_prob(strsplit(pk, ";", fixed = TRUE)[[1]]), envir = partition_cache)
+  part_rows[[nm]] <- data.frame(method = z$method, run = z$run,
+    partition = substr(vapply(pkeys, digest::digest, "", algo = "sha256", USE.NAMES = FALSE), 1, 10),
+    leaves = tc$leaves, weight = w,
+    exact_prob = exp(vapply(pkeys, get, 0, envir = partition_cache, USE.NAMES = FALSE)))
   lp <- vapply(td, tree_logpost, numeric(1))
   tree_rows[[nm]] <- data.frame(method = z$method, run = z$run, tree_id = tc$tree_id,
     leaves = tc$leaves, weight = w, saved_logpost = tc$logpost, logpost = lp,
@@ -231,6 +284,14 @@ if (length(results)) {
   write_csv(agg(leaf_rows, c("method", "run", "leaves")), "sampler_leaves.csv")
   write_csv(do.call(rbind, tree_rows), "sampler_trees.csv")
   write_csv(do.call(rbind, run_rows), "sampler_runs.csv")
+  parts <- do.call(rbind, part_rows)
+  est <- stats::aggregate(weight ~ method + run + partition + leaves, parts, sum)
+  ex <- unique(parts[c("partition", "leaves", "exact_prob")])
+  write_csv(merge(est, ex, by = c("partition", "leaves")), "sampler_partitions.csv")
+  regions_of <- ls(partition_cache)
+  write_csv(data.frame(partition = substr(vapply(regions_of, digest::digest, "", algo = "sha256",
+      USE.NAMES = FALSE), 1, 10), exact_prob = exp(vapply(regions_of, get, 0, envir = partition_cache,
+      USE.NAMES = FALSE)), leaf_regions = regions_of), "partitions.csv")
 }
 write_csv(data.frame(example = example, toy = toy, n = nrow(target$X), grid_size = cfg$grid_size,
   max_depth = cfg$max_depth, min_leaf_size = cfg$min_leaf_size, m = cfg$m_vecchia,

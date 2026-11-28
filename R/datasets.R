@@ -329,3 +329,13 @@ make_dataset <- function(experiment, rep, size = NULL) {
   d$experiment <- experiment; d$rep <- rep; d$m <- spec$m
   d
 }
+
+# A stored dataset (a list with X, y, Xt and truth), given the fields that make_dataset adds.
+read_dataset <- function(file, experiment, rep) {
+  d <- readRDS(file)
+  if (!all(c("X", "y", "Xt", "truth") %in% names(d))) stop("The dataset file lacks X, y, Xt or truth.")
+  colnames(d$X) <- colnames(d$Xt) <- paste0("x", seq_len(ncol(d$X)))
+  d$experiment <- experiment; d$rep <- rep
+  d$m <- experiment_design$m[experiment_design$experiment == experiment]
+  d
+}

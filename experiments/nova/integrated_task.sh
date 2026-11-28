@@ -13,9 +13,11 @@ export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 RCPP_PARALLEL_
 export TVGP_CPP_CACHE="$RUN_DIR/.cpp_cache/rep${rep}"
 mkdir -p "$TVGP_CPP_CACHE"
 out="$RUN_DIR/rep$(printf '%03d' "$rep")"
+extra=()
+[[ -n "${DATA_TEMPLATE:-}" ]] && extra+=(--data-file "$(printf "$DATA_TEMPLATE" "$rep")")
 mkdir -p "$out"
 { hostname; grep -m1 'model name' /proc/cpuinfo; } > "$out/host.txt"
 cd "$SNAP"
 /usr/bin/time -v -o "$out/resource_usage.txt" \
   Rscript experiments/run.R "$EXPERIMENT" integrated "$rep" --fixed-tree "$(printf "$BASE_TEMPLATE" "$rep")" \
-  --draws "$DRAWS" --cores "${SLURM_CPUS_PER_TASK:-8}" --out "$out"
+  --draws "$DRAWS" --cores "${SLURM_CPUS_PER_TASK:-8}" --out "$out" ${extra[@]+"${extra[@]}"}

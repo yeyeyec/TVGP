@@ -24,6 +24,8 @@
 #                             integrated: predict with its trees, plug-in and with each leaf's
 #                             parameters drawn --draws times from their Laplace approximation.
 #             --draws K       parameter draws per leaf for integrated (default 50)
+#             --data-file F   read the dataset (X, y, Xt, truth) from the .rds file F instead of
+#                             generating it, e.g. the stored storm-surge split of a fitted run
 #
 # Storm surge requires STORMSURGE_DATA_PATH (see README); its competitors are in storm_surge/.
 
@@ -41,8 +43,10 @@ source(file.path(root, "R/metrics.R"))
 RNGkind("Mersenne-Twister", "Inversion", "Rejection")
 
 size <- option("size", NA)
-data <- make_dataset(experiment, as.integer(option("data-rep", rep)),
-                     if (is.na(size)) NULL else as.integer(strsplit(size, ",")[[1]]))
+data_file <- option("data-file", NA)
+data <- if (is.na(data_file)) make_dataset(experiment, as.integer(option("data-rep", rep)),
+                     if (is.na(size)) NULL else as.integer(strsplit(size, ",")[[1]])) else
+  read_dataset(data_file, experiment, rep)
 cores <- as.integer(option("cores", 16L))
 m <- as.integer(option("m", data$m))
 min_leaf <- option("min-leaf", NA)
