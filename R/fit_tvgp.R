@@ -240,3 +240,112 @@ run_fixed_partition <- function(method, base_dir, data, s, outdir) {
   list(predictions = list(pointwise = c(pred, list(fit_s = fit_s, pred_s = pred_s))),
        fit_s = fit_s, settings = s)
 }
+
+# Pointwise prediction with each leaf's covariance parameters integrated over their Laplace
+# approximation instead of fixed at the mode. psi (log ranges, log shifted nugget) is drawn K
+# times from N(psi_hat, H^{-1}), where H is the Hessian of the negative log posterior that gives
+# the leaf's Laplace evidence; given psi, the conjugate mean and variance are integrated exactly,
+# as in plug-in prediction. "laplace" uses the K draws as they are; "importance" resamples them
+# with weights posterior / Gaussian, so the mixture targets the leaf's posterior of psi. Each
+# tree is repeated K times with weight w/K, copy k using draw k of every leaf.
+leaf_parameter_draws <- function(node, data, s, ctx, leaf_prior_spec, Z) {
+  nd <- TVGP_prepare_node_data(data$y, data$X, node$indices, s$m, ctx)
+  if (!identical(as.integer(nd$ord_indices), as.integer(node$ord_indices)))
+    stop("The leaf order differs from the fitted one.")
+  ps <- TVGP_cov_prior_spec(nd$X_ord, s$cov_prior, s$cov_prior_control)
+  g_min <- if (s$cov_prior == "jointly_robust") ps$details$g_min else 0
+  q <- length(node$theta_hat)
+  psi_hat <- node$theta_hat
+  if (g_min > 0) psi_hat[q] <- log(exp(psi_hat[q]) - g_min)
+  ev <- function(psi, hessian = FALSE) {
+    th <- TVGP_to_log_parameters(psi, g_min)
+    r <- if (hessian) vecchia_nll_grad_hessian_counts(th, nd$y_ord, nd$X_ord, nd$nn_mat,
+        nd$nn_count, s$nu, s$m, ps$code, ps$params, leaf_prior_spec$params) else
+      vecchia_nll_grad_counts(th, nd$y_ord, nd$X_ord, nd$nn_mat, nd$nn_count, s$nu, s$m,
+        ps$code, ps$params, leaf_prior_spec$params, FALSE)
+    TVGP_shifted_nugget_derivatives(r, psi, g_min)
+  }
+  at_hat <- ev(psi_hat, TRUE)
+  e <- eigen(0.5 * (at_hat$hessian + t(at_hat$hessian)), symmetric = TRUE)
+  if (!isTRUE(at_hat$valid) || min(e$values) <= 0) stop("The Hessian at the mode is not positive definite.")
+  Psi <- psi_hat + e$vectors %*% (Z / sqrt(e$values))
+  nig <- c("gamma_mean", "gamma_var_factor", "sigma2_shape", "sigma2_scale", "sigma2_mean")
+  vals <- vapply(seq_len(ncol(Z)), function(k) {
+    r <- ev(Psi[, k])
+    ok <- isTRUE(r$valid) && is.finite(r$nll) && r$sigma2_shape > 1 && r$gamma_var_factor > 0
+    c(nll = if (ok) r$nll else Inf, unlist(r[nig]))
+  }, numeric(1L + length(nig)))
+  list(theta = apply(Psi, 2L, TVGP_to_log_parameters, g_min = g_min), nig = t(vals[nig, , drop = FALSE]),
+       log_w = -(vals["nll", ] - at_hat$nll) + 0.5 * colSums(Z^2),
+       min_eigen = min(e$values), n = length(node$indices),
+       mode_check = max(vapply(nig, function(f) if (is.null(node[[f]])) NA_real_ else
+         abs(at_hat[[f]] - node[[f]]), numeric(1)), na.rm = TRUE))
+}
+
+leaf_draws_population <- function(fit, data, s, K) {
+  ctx <- TVGP_prepare_context(data$X, s$m, ordering = "global", exact_nn_fallback = TRUE, verbose = FALSE)
+  leaf_prior_spec <- TVGP_leaf_prior_spec(s$leaf_prior_control)
+  leaves <- list()
+  for (p in fit$final_particles) for (z in p$nodes) if (isTRUE(z$is_leaf))
+    leaves[[digest::digest(sort(as.integer(z$indices)), algo = "sha256")]] <- z
+  q <- length(leaves[[1L]]$theta_hat)
+  Z <- lapply(leaves, function(z) matrix(stats::rnorm(q * K), q, K))
+  if (identical(TVGP_parallel_backend(), "threads")) TVGP_set_compute_threads(s$cores)
+  draws <- TVGP_parallel_lapply(seq_along(leaves), function(i)
+    tryCatch(leaf_parameter_draws(leaves[[i]], data, s, ctx, leaf_prior_spec, Z[[i]]),
+             error = function(e) conditionMessage(e)), cores = s$cores)
+  bad <- !vapply(draws, is.list, logical(1))
+  if (any(bad)) stop(sum(bad), " leaves failed: ", paste(unique(unlist(draws[bad])), collapse = "; "))
+  names(draws) <- names(leaves)
+  draws
+}
+
+expand_population <- function(fit, draws, index) {
+  w <- tail(fit$history_weights, 1)[[1]]
+  K <- length(index[[1L]])
+  nig <- colnames(draws[[1L]]$nig)
+  particles <- list(); weights <- numeric()
+  for (i in seq_along(fit$final_particles)) {
+    p <- fit$final_particles[[i]]
+    ids <- which(vapply(p$nodes, function(z) isTRUE(z$is_leaf), logical(1)))
+    keys <- vapply(ids, function(j) digest::digest(sort(as.integer(p$nodes[[j]]$indices)), algo = "sha256"), "")
+    for (k in seq_len(K)) {
+      pk <- p
+      for (a in seq_along(ids)) {
+        d <- draws[[keys[a]]]
+        m <- index[[keys[a]]][k]
+        pk$nodes[[ids[a]]]$theta_hat <- d$theta[, m]
+        pk$nodes[[ids[a]]][nig] <- as.list(d$nig[m, ])
+        pk$nodes[[ids[a]]]$sigma2_hat <- d$nig[m, "sigma2_mean"]
+      }
+      particles[[length(particles) + 1L]] <- pk
+      weights <- c(weights, w[i] / K)
+    }
+  }
+  list(final_particles = particles, history_weights = list(weights))
+}
+
+run_integrated <- function(base_dir, data, s, outdir, K = 50L) {
+  dir.create(outdir, recursive = TRUE, showWarnings = FALSE)
+  fit <- readRDS(file.path(base_dir, "fitted_population.rds"))
+  set.seed(s$seed_predict)
+  draw_s <- system.time(draws <- leaf_draws_population(fit, data, s, K))[["elapsed"]]
+  ess <- function(lw) { lw <- lw[is.finite(lw)]; if (!length(lw)) return(0); w <- exp(lw - max(lw)); sum(w)^2 / sum(w^2) }
+  write_csv(data.frame(leaf = names(draws), n = vapply(draws, `[[`, 0, "n"),
+    importance_ess = vapply(draws, function(d) ess(d$log_w), 0),
+    invalid_draws = vapply(draws, function(d) sum(!is.finite(d$log_w)), 0),
+    hessian_min_eigen = vapply(draws, `[[`, 0, "min_eigen"),
+    mode_check = vapply(draws, `[[`, 0, "mode_check")), file.path(outdir, "leaf_draws.csv"))
+  index <- list(
+    laplace = lapply(draws, function(d) { ok <- which(is.finite(d$log_w))
+      if (length(ok) == K) ok else ok[sample.int(length(ok), K, replace = TRUE)] }),
+    importance = lapply(draws, function(d) { lw <- d$log_w
+      sample.int(K, K, replace = TRUE, prob = exp(lw - max(lw[is.finite(lw)]))) }))
+  predictions <- list()
+  for (mode in c("pointwise", "laplace", "importance")) {
+    f <- if (mode == "pointwise") fit else expand_population(fit, draws, index[[mode]])
+    pred_s <- system.time(pred <- predict_population(f, data, s, "pointwise"))[["elapsed"]]
+    predictions[[mode]] <- c(pred, list(fit_s = if (mode == "pointwise") 0 else draw_s, pred_s = pred_s))
+  }
+  list(predictions = predictions, fit_s = draw_s, settings = s)
+}

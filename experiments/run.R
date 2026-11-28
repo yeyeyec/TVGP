@@ -6,6 +6,7 @@
 #             ablation_n2000, zero30, zero70, noise70, storm_n10000, storm_full
 # method      tvgp | global_vecchia | treed_dense | global_dense (TVGP and ablation arms)
 #             shared_leaves | separate_leaves (fixed-partition comparison; need --fixed-tree)
+#             integrated (leaf parameters integrated at prediction; needs --fixed-tree)
 #             tgp | deepgp | scaled_vecchia | spgp | jumpgp | lagp | sgv (competitors)
 # rep         replication 1-10; it sets the data seed and the fitting seeds.
 # options     --particles N   number of SMC particles (default 5000; Supplement C.2 varies it)
@@ -20,6 +21,9 @@
 #             --fixed-tree D  a fitted population D/fitted_population.rds. tvgp: keep its trees
 #                             and weights and refit every leaf with --m (m study).
 #                             shared_leaves, separate_leaves: use its highest-weight tree.
+#                             integrated: predict with its trees, plug-in and with each leaf's
+#                             parameters drawn --draws times from their Laplace approximation.
+#             --draws K       parameter draws per leaf for integrated (default 50)
 #
 # Storm surge requires STORMSURGE_DATA_PATH (see README); its competitors are in storm_surge/.
 
@@ -44,9 +48,9 @@ m <- as.integer(option("m", data$m))
 min_leaf <- option("min-leaf", NA)
 min_leaf <- if (is.na(min_leaf)) NULL else as.integer(min_leaf)
 fixed_tree <- option("fixed-tree", NA)
-partition_methods <- c("shared_leaves", "separate_leaves")
+partition_methods <- c("shared_leaves", "separate_leaves", "integrated")
 if (!is.na(fixed_tree) && !method %in% c("tvgp", partition_methods))
-  stop("--fixed-tree applies to tvgp, shared_leaves and separate_leaves")
+  stop("--fixed-tree applies to tvgp, shared_leaves, separate_leaves and integrated")
 if (is.na(fixed_tree) && method %in% partition_methods) stop(method, " requires --fixed-tree")
 label <- paste0(method, if (m != data$m) paste0("_m", m) else "",
                 if (!is.na(fixed_tree) && method == "tvgp") "_fixedtree" else "")
@@ -65,7 +69,8 @@ if (method %in% c("tvgp", "global_vecchia", "treed_dense", "global_dense", parti
     v <- as.numeric(strsplit(jr, ",")[[1]])
     s$cov_prior_control[c("jr_a", "jr_b", "g_min")] <- as.list(v)
   }
-  result <- if (method %in% partition_methods) run_fixed_partition(method, fixed_tree, data, s, out) else
+  result <- if (method == "integrated") run_integrated(fixed_tree, data, s, out, as.integer(option("draws", 50L))) else
+    if (method %in% partition_methods) run_fixed_partition(method, fixed_tree, data, s, out) else
     if (is.na(fixed_tree)) run_tvgp(method, data, s, out) else run_fixed_tree(fixed_tree, data, s, out)
   predictions <- result$predictions
 } else {
