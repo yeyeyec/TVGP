@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # One task of the fixed-partition comparison (see partition_study.sh).
 set -euo pipefail
-: "${SNAP:?}" "${RUN_DIR:?}" "${MODE:?}" "${BASE:?}"
+: "${SNAP:?}" "${RUN_DIR:?}" "${MODE:?}" "${EXPERIMENT:?}" "${BASE_TEMPLATE:?}"
 method="${1:?method}"; rep="${SLURM_ARRAY_TASK_ID:?}"
 for init in /etc/profile.d/modules.sh /usr/share/Modules/init/bash /etc/profile.d/lmod.sh; do
   [[ -r "$init" ]] && { source "$init"; break; }
@@ -15,11 +15,12 @@ mkdir -p "$TVGP_CPP_CACHE"
 r=$(printf '%03d' "$rep")
 out="$RUN_DIR/$method/rep$r"
 extra=()
-[[ "$MODE" == check ]] && extra+=(--size 400,200)
-[[ "$method" != global_vecchia ]] && extra+=(--fixed-tree "$BASE/rep$r")
+if [[ -n "${DATA_TEMPLATE:-}" ]]; then extra+=(--data-file "$(printf "$DATA_TEMPLATE" "$rep")")
+elif [[ "$MODE" == check ]]; then extra+=(--size 400,200); fi
+if [[ "$method" != global_vecchia ]]; then extra+=(--fixed-tree "$(printf "$BASE_TEMPLATE" "$rep")"); fi
 mkdir -p "$out"
 { hostname; grep -m1 'model name' /proc/cpuinfo; } > "$out/host.txt"
 cd "$SNAP"
 /usr/bin/time -v -o "$out/resource_usage.txt" \
-  Rscript experiments/run.R ablation_n2000 "$method" "$rep" --m 30 --min-leaf 30 \
+  Rscript experiments/run.R "$EXPERIMENT" "$method" "$rep" --m 30 --min-leaf 30 \
   --cores "${SLURM_CPUS_PER_TASK:-4}" --out "$out" ${extra[@]+"${extra[@]}"}
