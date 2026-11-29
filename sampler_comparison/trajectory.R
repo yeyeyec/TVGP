@@ -55,7 +55,8 @@ run_trajectory_fit <- function(s, data, method, rep_id, out, toy = FALSE,
   }
   tryCatch({
     set.seed(seed)
-    started <- proc.time()[["elapsed"]]
+    clock <- proc.time()
+    started <- clock[["elapsed"]]
     target <- s$new_target(data$y, data$X, cfg)
     target$checkpoint_dir <- out
     # A common root start makes the first available predictor explicit.
@@ -63,7 +64,11 @@ run_trajectory_fit <- function(s, data, method, rep_id, out, toy = FALSE,
     result <- if (method == "smc") s$run_smc(target, 5000L, started,
       checkpoint = checkpoint) else s$run_rjmcmc(target, initial, total, burn, started,
       checkpoint = checkpoint, checkpoint_iterations = checkpoint_iterations(total, burn))
-    elapsed <- proc.time()[["elapsed"]] - started
+    used <- proc.time() - clock
+    elapsed <- used[["elapsed"]]
+    # CPU time of this process and of the forked workers it has collected.
+    cpu_self <- used[["user.self"]] + used[["sys.self"]]
+    cpu_child <- used[["user.child"]] + used[["sys.child"]]
     atomic_rds(result, file.path(out, "sampler_result.rds"))
     write.csv(result$trace, file.path(out, "trace.csv"), row.names = FALSE)
     write.csv(result$diagnostics, file.path(out, "diagnostics.csv"), row.names = FALSE)
@@ -73,7 +78,8 @@ run_trajectory_fit <- function(s, data, method, rep_id, out, toy = FALSE,
       n_particles = 5000, cores = cores, fit_wall_s = elapsed,
       checkpoint_io_s = io_seconds, leaf_evaluations = target$n_eval,
       cache_hits = target$n_hit, peak_cache_entries = target$peak_entries,
-      unique_final_trees = nrow(result$tree_counts)),
+      unique_final_trees = nrow(result$tree_counts), fit_cpu_s = cpu_self + cpu_child,
+      fit_cpu_self_s = cpu_self, fit_cpu_child_s = cpu_child),
       file.path(out, "fit_summary.csv"), row.names = FALSE)
     write_status(out, "fit", "COMPLETE")
   }, error = function(e) {
