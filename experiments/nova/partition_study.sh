@@ -11,7 +11,9 @@
 #     the paper's runs; check uses replication 1 at full size.
 #
 # BASE_TEMPLATE names each replication's folder of fitted_population.rds (default
-# $BASE/rep%03d). Run from an unmodified snapshot of this repository; RUN_DIR may be set to
+# $BASE/rep%03d). METHODS lists the arms (default: global_vecchia shared_leaves
+# separate_leaves; shared_cov_leaves shares the covariance parameters but not the means and
+# variances). Run from an unmodified snapshot of this repository; RUN_DIR may be set to
 # choose the output, and WALLTIME and MEM the resources of each task.
 set -euo pipefail
 SNAP="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -42,7 +44,7 @@ export SNAP RUN_DIR MODE EXPERIMENT BASE_TEMPLATE DATA_TEMPLATE
 common=(--parsable --export=ALL --no-requeue --cpus-per-task=4 --mem="${MEM:-6G}" --time="${WALLTIME:-$walltime}")
 task="$SNAP/experiments/nova/partition_task.sh"
 printf 'method,job_id\n' > "$RUN_DIR/jobs.csv"
-for method in global_vecchia shared_leaves separate_leaves; do
+for method in ${METHODS:-global_vecchia shared_leaves separate_leaves}; do
   id=$(sbatch "${common[@]}" --array="$reps" --job-name="pstudy-$method" \
     --output="$RUN_DIR/logs/${method}_%A_%a.out" "$task" "$method")
   printf '%s,%s\n' "$method" "${id%%;*}" >> "$RUN_DIR/jobs.csv"

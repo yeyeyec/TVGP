@@ -5,7 +5,8 @@
 # experiment  sim1, smooth2d, ns10_axis, ns10_rotated, ablation_n500, ablation_n1000,
 #             ablation_n2000, zero30, zero70, noise70, storm_n10000, storm_full
 # method      tvgp | global_vecchia | treed_dense | global_dense (TVGP and ablation arms)
-#             shared_leaves | separate_leaves (fixed-partition comparison; need --fixed-tree)
+#             shared_leaves | shared_cov_leaves | separate_leaves (fixed-partition comparison;
+#             need --fixed-tree)
 #             integrated (leaf parameters integrated at prediction; needs --fixed-tree)
 #             tgp | deepgp | scaled_vecchia | spgp | jumpgp | lagp | sgv (competitors)
 # rep         replication 1-10; it sets the data seed and the fitting seeds.
@@ -20,7 +21,8 @@
 #             --min-leaf L    minimum leaf size (default equal to m)
 #             --fixed-tree D  a fitted population D/fitted_population.rds. tvgp: keep its trees
 #                             and weights and refit every leaf with --m (m study).
-#                             shared_leaves, separate_leaves: use its highest-weight tree.
+#                             shared_leaves, shared_cov_leaves, separate_leaves: use its
+#                             highest-weight tree.
 #                             integrated: predict with its trees, plug-in and with each leaf's
 #                             parameters drawn --draws times from their Laplace approximation.
 #             --draws K       parameter draws per leaf for integrated (default 50)
@@ -52,9 +54,9 @@ m <- as.integer(option("m", data$m))
 min_leaf <- option("min-leaf", NA)
 min_leaf <- if (is.na(min_leaf)) NULL else as.integer(min_leaf)
 fixed_tree <- option("fixed-tree", NA)
-partition_methods <- c("shared_leaves", "separate_leaves", "integrated")
+partition_methods <- c("shared_leaves", "shared_cov_leaves", "separate_leaves", "integrated")
 if (!is.na(fixed_tree) && !method %in% c("tvgp", partition_methods))
-  stop("--fixed-tree applies to tvgp, shared_leaves, separate_leaves and integrated")
+  stop("--fixed-tree applies to tvgp, the fixed-partition methods and integrated")
 if (is.na(fixed_tree) && method %in% partition_methods) stop(method, " requires --fixed-tree")
 label <- paste0(method, if (m != data$m) paste0("_m", m) else "",
                 if (!is.na(fixed_tree) && method == "tvgp") "_fixedtree" else "")

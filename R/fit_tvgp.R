@@ -223,17 +223,125 @@ fit_shared_leaves <- function(tree, data, s) {
   tree
 }
 
+# Leaves of the same tree with one covariance parameter set (ranges and nugget ratio) shared by
+# all leaves, but a separate mean and variance in each leaf ("shared_cov_leaves"). The objective
+# is the sum over leaves of the integrated Vecchia leaf likelihoods, each leaf integrating its
+# own mean and variance under the normal-inverse-gamma prior, plus one covariance prior, that of
+# the stacked design as in shared_leaves. It is maximized by L-BFGS-B and damped Newton steps
+# from the covariance parameters of the shared_leaves fit and from the default start, and the
+# passing fit with the smaller objective is kept. Leaves are independent and each point's
+# neighbours come from its own leaf, as in TVGP.
+fit_shared_cov_leaves <- function(tree, data, s, gradient_tol = 1e-3) {
+  shared <- fit_shared_leaves(tree, data, s)
+  p <- shared$final_particles[[1]]
+  leaf_idx <- which(vapply(p$nodes, function(z) isTRUE(z$is_leaf), logical(1)))
+  ctx <- TVGP_prepare_context(data$X, s$m, ordering = "global", exact_nn_fallback = TRUE, verbose = FALSE)
+  parts <- lapply(p$nodes[leaf_idx], function(z) TVGP_prepare_node_data(data$y, data$X, z$indices, s$m, ctx))
+  X_all <- do.call(rbind, lapply(parts, `[[`, "X_ord"))
+  ps <- TVGP_cov_prior_spec(X_all, s$cov_prior, s$cov_prior_control)
+  g_min <- if (s$cov_prior == "jointly_robust") ps$details$g_min else 0
+  lps <- TVGP_leaf_prior_spec(s$leaf_prior_control)
+  K <- length(parts); q <- ncol(X_all) + 1L
+  # Each leaf term carries the covariance prior and the Jacobian once; remove K - 1 copies.
+  evaluate <- function(psi, hessian = TRUE) {
+    th <- TVGP_to_log_parameters(psi, g_min)
+    leaf <- lapply(parts, function(d) TVGP_shifted_nugget_derivatives(if (hessian)
+      vecchia_nll_grad_hessian_counts(th, d$y_ord, d$X_ord, d$nn_mat, d$nn_count, s$nu, s$m,
+        ps$code, ps$params, lps$params) else
+      vecchia_nll_grad_counts(th, d$y_ord, d$X_ord, d$nn_mat, d$nn_count, s$nu, s$m,
+        ps$code, ps$params, lps$params, TRUE), psi, g_min))
+    prior <- if (hessian) covariance_prior_nll_grad_hessian(th, ps$code, ps$params) else
+      covariance_prior_nll_grad(th, ps$code, ps$params)
+    prior$valid <- TRUE
+    prior <- TVGP_shifted_nugget_derivatives(prior, psi, g_min)
+    valid <- all(vapply(leaf, function(r) isTRUE(r$valid) && is.finite(r$nll), logical(1)))
+    total <- function(f, shape) Reduce(`+`, lapply(leaf, function(r) shape(r[[f]]))) - (K - 1) * shape(prior[[f]])
+    list(valid = valid, nll = if (valid) total("nll", as.numeric) else 1e100,
+         grad = total("grad", as.numeric), hessian = if (hessian) total("hessian", as.matrix) else NULL,
+         leaf = leaf)
+  }
+  spans <- apply(X_all, 2, function(z) diff(range(z))); spans[!is.finite(spans) | spans <= 0] <- 1
+  lower <- c(log(pmax(spans * 1e-3, 1e-8)), log(1e-8)); upper <- c(log(spans * 10), log(10))
+  if (g_min > 0) { lower[q] <- log(g_min) - 25; upper[q] <- log(max(10, 10 * g_min) - g_min) }
+  to_psi <- function(theta) {
+    if (g_min > 0) theta[q] <- log(max(exp(theta[q]) - g_min, g_min))
+    pmin(pmax(theta, lower), upper)
+  }
+  starts <- list(shared_leaves = to_psi(shared$shared_fit$theta_hat),
+                 default = to_psi(TVGP_get_safe_init_theta(X_all)))
+  fits <- lapply(names(starts), function(nm) {
+    cache <- new.env(parent = emptyenv())
+    light <- function(z) {
+      if (!identical(as.numeric(z), cache$z)) { cache$v <- evaluate(z, FALSE); cache$z <- as.numeric(z) }
+      cache$v
+    }
+    opt <- tryCatch(stats::optim(starts[[nm]], function(z) light(z)$nll, function(z) light(z)$grad,
+      method = "L-BFGS-B", lower = lower, upper = upper,
+      control = list(maxit = s$full_maxit, factr = 1e3, pgtol = gradient_tol / 10, lmm = 10L)),
+      error = function(e) NULL)
+    if (is.null(opt)) return(NULL)
+    nw <- TVGP_newton_refine(opt$par, function(z) evaluate(z, TRUE), lower, upper,
+      gradient_tol = gradient_tol, maxit = 20L, evaluate_light = light)
+    res <- if (!is.null(nw$result)) nw$result else evaluate(nw$par, TRUE)
+    eig <- if (isTRUE(res$valid)) min(eigen(0.5 * (res$hessian + t(res$hessian)), symmetric = TRUE,
+      only.values = TRUE)$values) else NA_real_
+    bound <- min(nw$par - lower, upper - nw$par)
+    list(start = nm, psi = nw$par, res = res, gradient_inf_norm = max(abs(res$grad)),
+         min_eigen = eig, min_bound_distance = bound,
+         passed = isTRUE(res$valid) && max(abs(res$grad)) <= gradient_tol && isTRUE(eig > 0) && bound > 1e-6)
+  })
+  fits <- Filter(Negate(is.null), fits)
+  if (!length(fits)) stop("Shared-covariance fit failed from every start.")
+  pool <- if (any(vapply(fits, `[[`, TRUE, "passed"))) Filter(function(f) f$passed, fits) else fits
+  best <- pool[[which.min(vapply(pool, function(f) f$res$nll, 0))]]
+  # Constants of each leaf's normal-inverse-gamma integral (those of TVGP_log_evidence).
+  log_data_const <- function(n) {
+    v <- lps$params
+    -(n / 2) * log(2 * pi) + 0.5 * log(1 / v[2L]) + v[3L] * log(v[4L]) - lgamma(v[3L]) + lgamma(v[3L] + n / 2)
+  }
+  sizes <- vapply(parts, function(d) length(d$y_ord), integer(1))
+  ev <- TVGP_log_evidence(best$res$nll, best$psi, best$res$hessian, sizes[1L],
+    cov_log_prior_const = ps$log_normalizer, leaf_prior_spec = lps)
+  theta_hat <- TVGP_to_log_parameters(best$psi, g_min)
+  for (k in seq_along(leaf_idx)) {
+    old <- p$nodes[[leaf_idx[k]]]
+    f <- shared$shared_fit
+    f$theta_hat <- theta_hat
+    for (nm in c("gamma_mean", "gamma_var_factor", "sigma2_shape", "sigma2_scale", "sigma2_mean"))
+      f[[nm]] <- best$res$leaf[[k]][[nm]]
+    f$sigma2_hat <- f$sigma2_mean
+    f$ord_indices <- parts[[k]]$ord_indices; f$n_train <- sizes[k]
+    f$y_mean <- mean(parts[[k]]$y_ord); f$y_sd <- stats::sd(parts[[k]]$y_ord)
+    f$y_zero_frac <- mean(abs(parts[[k]]$y_ord) <= 1e-12)
+    f$log_evidence <- NA_real_
+    p$nodes[[leaf_idx[k]]] <- TVGP_make_node(old$id, old$indices, f, old$depth, old$key,
+      terminal = old$terminal, terminal_reason = old$terminal_reason)
+  }
+  shared$final_particles <- list(p)
+  shared$shared_cov_fit <- list(theta_hat = theta_hat, start = best$start, nll = best$res$nll,
+    log_evidence = ev$log_evidence + sum(vapply(sizes[-1L], log_data_const, 0)),
+    gradient_inf_norm = best$gradient_inf_norm, passed = best$passed,
+    starts = do.call(rbind, lapply(fits, function(f) data.frame(start = f$start, nll = f$res$nll,
+      gradient_inf_norm = f$gradient_inf_norm, min_eigen = f$min_eigen,
+      min_bound_distance = f$min_bound_distance, passed = f$passed,
+      theta = paste(signif(TVGP_to_log_parameters(f$psi, g_min), 8), collapse = ";")))))
+  shared
+}
+
 run_fixed_partition <- function(method, base_dir, data, s, outdir) {
   dir.create(outdir, recursive = TRUE, showWarnings = FALSE)
   tree <- map_tree(readRDS(file.path(base_dir, "fitted_population.rds")))
   set.seed(s$seed_fit)
   fit_s <- system.time(fit <- if (method == "shared_leaves") fit_shared_leaves(tree, data, s) else
+    if (method == "shared_cov_leaves") fit_shared_cov_leaves(tree, data, s) else
     refit_fixed_population(tree, data, s))[["elapsed"]]
   saveRDS(fit, file.path(outdir, "fitted_population.rds"))
   p <- fit$final_particles[[1]]
+  if (method == "shared_cov_leaves") write_csv(fit$shared_cov_fit$starts, file.path(outdir, "starts.csv"))
   write_csv(data.frame(method = method, map_weight = fit$map_weight,
     n_leaves = sum(vapply(p$nodes, function(z) isTRUE(z$is_leaf), logical(1))),
     log_evidence = if (method == "shared_leaves") fit$shared_fit$log_evidence else
+      if (method == "shared_cov_leaves") fit$shared_cov_fit$log_evidence else
       TVGP_tree_log_marginal_likelihood(p)), file.path(outdir, "partition.csv"))
   write_csv(TVGP_leaf_covariance_summary(fit, data$y), file.path(outdir, "leaf_parameters.csv"))
   pred_s <- system.time(pred <- predict_population(fit, data, s, "pointwise"))[["elapsed"]]
