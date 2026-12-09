@@ -121,10 +121,8 @@ baseline_dependencies <- function(methods = names(.baseline_packages), python = 
   force(code)
 }
 
-.bl_tgp_bte <- function(experiment, smoke) {
-  if (smoke) c(10L, 40L, 1L) else if (grepl("^bench_", experiment)) {
-    c(20000L, 50000L, 100L)
-  } else c(2000L, 7000L, 20L)
+.bl_tgp_bte <- function(smoke) {
+  if (smoke) c(10L, 40L, 1L) else c(2000L, 7000L, 20L)
 }
 
 .bl_source <- function(file) {
@@ -163,7 +161,7 @@ baseline_dependencies <- function(methods = names(.baseline_packages), python = 
 
 .bl_tgp <- function(data, s, outdir) {
   if (utils::packageVersion("tgp") != "2.4.23") stop("TGP nugget audit is pinned to tgp 2.4-23; re-audit a different version.")
-  bte <- .bl_tgp_bte(data$experiment, s$smoke)
+  bte <- .bl_tgp_bte(s$smoke)
   tgp_corr <- if (is.null(s$tgp_corr)) "matern" else s$tgp_corr
   if (!tgp_corr %in% c("matern", "expsep", "exp")) stop("Unsupported TGP correlation: ", tgp_corr)
   work <- tempfile("tgp_", tmpdir = outdir)

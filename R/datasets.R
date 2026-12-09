@@ -109,50 +109,6 @@ simulate_ns10 <- function(n, seed, version, sigma = 0.05,
 }
 
 # ---------------------------------------------------------------------------
-# Deterministic benchmarks for sampler diagnostics (not reported in the paper)
-# ---------------------------------------------------------------------------
-bench_function <- function(X) {
-  X <- as.matrix(X)
-  d <- ncol(X)
-  if (d == 2L) {                                    # Branin-Hoo
-    x1 <- 15 * X[, 1L] - 5
-    x2 <- 15 * X[, 2L]
-    return((x2 - 5.1 * x1^2 / (4 * pi^2) + 5 * x1 / pi - 6)^2 +
-             10 * (1 - 1 / (8 * pi)) * cos(x1) + 10)
-  }
-  if (d == 5L) {                                    # Friedman
-    return(10 * sin(pi * X[, 1L] * X[, 2L]) + 20 * (X[, 3L] - 0.5)^2 +
-             10 * X[, 4L] + 5 * X[, 5L])
-  }
-  if (d == 10L) {                                   # Sobol G-function
-    a <- (seq_len(d) - 1) / 2
-    terms <- sweep(abs(4 * X - 2), 2L, a, "+")
-    terms <- sweep(terms, 2L, 1 + a, "/")
-    return(apply(terms, 1L, prod))
-  }
-  if (d == 20L) {                                   # Welch et al. (1992)
-    Z <- X - 0.5
-    return(5 * Z[, 12L] / (1 + Z[, 1L]) +
-      5 * (Z[, 4L] - Z[, 20L])^2 + Z[, 5L] +
-      40 * Z[, 19L]^3 - 5 * Z[, 19L] +
-      0.05 * Z[, 2L] + 0.08 * Z[, 3L] - 0.03 * Z[, 6L] +
-      0.03 * Z[, 7L] - 0.09 * Z[, 9L] - 0.01 * Z[, 10L] -
-      0.07 * Z[, 11L] + 0.25 * Z[, 13L]^2 - 0.04 * Z[, 14L] +
-      0.06 * Z[, 15L] - 0.01 * Z[, 17L] - 0.03 * Z[, 18L])
-  }
-  stop("Benchmarks are defined for 2, 5, 10, and 20 inputs.")
-}
-
-simulate_bench <- function(dimension, n_train, n_test, seed) {
-  set.seed(seed); X <- make_unit_lhs(n_train, dimension, "random")
-  set.seed(seed + 10000L); Xt <- make_unit_lhs(n_test, dimension, "random")
-  colnames(X) <- colnames(Xt) <- paste0("x", seq_len(dimension))
-  y <- as.numeric(bench_function(X)); yt <- as.numeric(bench_function(Xt))
-  center <- mean(y); scale <- stats::sd(y)          # standardized with the training response
-  list(X = X, y = (y - center) / scale, Xt = Xt, truth = (yt - center) / scale)
-}
-
-# ---------------------------------------------------------------------------
 # Exact-zero examples (Supplement C.7)
 # ---------------------------------------------------------------------------
 simulate_exact_zero <- function(experiment, rep, n = 300L, n_test = 1000L) {
@@ -285,14 +241,13 @@ experiment_design <- data.frame(
   experiment = c("sim1", "smooth2d", "ns10_axis", "ns10_rotated",
                  "ablation_n500", "ablation_n1000", "ablation_n2000",
                  "sampler_sim1", "sampler_ns10_axis",
-                 "bench_branin2", "bench_friedman5", "bench_g10", "bench_welch20",
                  "zero30", "zero70", "noise70", "storm_n10000", "storm_full",
                  "storm_grouped_n10000", "storm_grouped_full"),
   n_train = c(10000, 6000, 2000, 2000, 500, 1000, 2000, 5000, 5000,
-              5000, 5000, 5000, 5000, 300, 300, 300, 10000, 50649, NA, NA),
+              300, 300, 300, 10000, 50649, NA, NA),
   n_test = c(2000, 1000, 400, 400, 2000, 2000, 2000, 2000, 2000,
-             2000, 2000, 2000, 2000, 1000, 1000, 1000, 1000, 5628, NA, NA),
-  m = c(30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 70, 70, 70, 70),
+             1000, 1000, 1000, 1000, 5628, NA, NA),
+  m = c(30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 70, 70, 70, 70),
   stringsAsFactors = FALSE)
 
 # size = c(n_train, n_test) overrides the paper's sizes (for quick checks only).
@@ -314,9 +269,6 @@ make_dataset <- function(experiment, rep, size = NULL) {
     train <- simulate_ns10(n, rep, version, lhs_method = lhs_method)
     test <- simulate_ns10(nt, rep + 10000L, version, lhs_method = lhs_method)
     d <- list(X = train$X, y = train$y, Xt = test$X, truth = test$mu)
-  } else if (startsWith(experiment, "bench_")) {
-    dimension <- as.integer(sub("^bench_[a-z]+", "", experiment))
-    d <- simulate_bench(dimension, n, nt, 730000L + dimension)
   } else if (experiment %in% c("zero30", "zero70", "noise70")) {
     d <- simulate_exact_zero(experiment, rep, n, nt)
   } else if (startsWith(experiment, "storm_grouped_")) {
