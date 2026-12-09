@@ -3,7 +3,7 @@
 # latent function (or the simulator response for storm surge) at the test inputs.
 
 # ---------------------------------------------------------------------------
-# 2-dimensional piecewise example (Section 4)
+# 2-dimensional piecewise example (Section 4.1)
 # ---------------------------------------------------------------------------
 sim1_truth <- function(X) {
   X <- as.matrix(X)
@@ -68,7 +68,7 @@ to_unit_square <- function(X, lower = -2, upper = 5) {
 }
 
 # ---------------------------------------------------------------------------
-# 10-dimensional example (Section 4.4) and its rotated version (Supplement C.4)
+# 10-dimensional example (Section 4.1) and its rotated version (Supplement C.4)
 # ---------------------------------------------------------------------------
 ns10_truth <- function(X, version = c("axis", "rotated"), kappa = 60) {
   version <- match.arg(tolower(version), c("axis", "rotated"))
@@ -109,7 +109,7 @@ simulate_ns10 <- function(n, seed, version, sigma = 0.05,
 }
 
 # ---------------------------------------------------------------------------
-# Deterministic benchmarks for the sampler diagnostics (Supplement C.7)
+# Deterministic benchmarks for sampler diagnostics (not reported in the paper)
 # ---------------------------------------------------------------------------
 bench_function <- function(X) {
   X <- as.matrix(X)
@@ -153,7 +153,7 @@ simulate_bench <- function(dimension, n_train, n_test, seed) {
 }
 
 # ---------------------------------------------------------------------------
-# Exact-zero examples (Supplement C.8)
+# Exact-zero examples (Supplement C.7)
 # ---------------------------------------------------------------------------
 simulate_exact_zero <- function(experiment, rep, n = 300L, n_test = 1000L) {
   q <- if (experiment == "zero30") 0.3 else 0.7
@@ -203,7 +203,7 @@ storm_split <- function(d, rep, full = FALSE) {
        y = d$y[tr], truth = d$y[te], train_id = tr, test_id = te)
 }
 
-# Grouped holdout of Supplement C.8: all landfall realizations of a five-dimensional storm
+# Grouped holdout of Supplement C.7: all landfall realizations of a five-dimensional storm
 # design (the first five inputs) fall on the same side of the split. Inputs are scaled by
 # their ranges over all runs; design groups are numbered in lexicographic order.
 storm_grouped_master <- function(d) {

@@ -1,4 +1,4 @@
-# TVGP-SMC and TVGP-RJ-MCMC on a common finite tree space (Section 4.1): quantile cut grid,
+# TVGP-SMC and TVGP-RJ-MCMC on a common finite tree space (Section 4.2): quantile cut grid,
 # maximum depth, and leaf scores from tvgp/tvgp_smc.R shared by both samplers.
 # All implementation symbols are kept inside the .tvgp_samplers environment.
 .tvgp_samplers <- local({

@@ -1,4 +1,4 @@
-# SMC versus RJ-MCMC on the 2- and 10-dimensional examples (Section 4.1, Supplement C.6).
+# SMC versus RJ-MCMC on the 2- and 10-dimensional examples (Section 4.2, Supplement C.6).
 #
 #   Rscript sampler_comparison/run.R fit      <sim1|ns10_axis> <run 1-10> <smc|rjmcmc> [--cores C] [--out DIR]
 #   Rscript sampler_comparison/run.R evaluate <sim1|ns10_axis> <run 1-10> <smc|rjmcmc> [--out DIR]

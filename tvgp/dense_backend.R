@@ -1,4 +1,4 @@
-# Full-covariance (dense) leaf likelihood for the ablation of Section 4.2. install_dense_backend()
+# Full-covariance (dense) leaf likelihood for the ablation of Section 4.3. install_dense_backend()
 # replaces the Vecchia leaf likelihood of tvgp_smc.R by the dense one; the returned function
 # restores it. Source tvgp_smc.R in the global environment first.
 .dense_backend_core_file <- local({

@@ -1,4 +1,4 @@
-# Chains of the official tgp sampler on the datasets of Section 4.1 (Supplement C.6).
+# Chains of the official tgp sampler on the datasets of Section 4.2 (Supplement C.6).
 #
 #   Rscript sampler_comparison/official_tgp.R fit <sim1|ns10_axis> <chain 1-10> [--out DIR]
 #   Rscript sampler_comparison/official_tgp.R summarize <sim1|ns10_axis> [--out DIR]

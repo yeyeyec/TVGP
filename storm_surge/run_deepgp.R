@@ -121,7 +121,7 @@ run_one <- function(rep) {
 }
 
 results <- vector("list", 10L)
-# Replications to fit, e.g. "1" (the single fit of Table 2) or "1:10" (default).
+# Replications to fit, e.g. "1" (the single fit of Table 3) or "1:10" (default).
 reps_arg <- commandArgs(trailingOnly = TRUE)
 reps <- if (length(reps_arg)) eval(parse(text = reps_arg[1L])) else seq_len(10L)
 for (rep in reps) {

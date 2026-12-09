@@ -1,9 +1,9 @@
-# Exact posterior on the finite tree space of the sampler comparison (Section 4.1): all trees
+# Exact posterior on the finite tree space of the sampler comparison (Section 4.2): all trees
 # of depth at most 3 on the quantile cut grid, with the prior and leaf evidences of samplers.R.
 # A recursion over regions gives the normalizing constant, the probabilities of the root split
 # and of the splits of the root's children, and the distribution of the number of leaves,
 # without listing the trees. These are compared with the final SMC populations and the
-# post-burn-in RJ-MCMC samples of the runs behind Figure 1.
+# post-burn-in RJ-MCMC samples of the runs behind Figure 1 (Supplement C.9).
 #
 #   Rscript sampler_comparison/exact.R sim1 [--runs DIR] [--cores C] [--out DIR] [--toy] [--smc N]
 #
