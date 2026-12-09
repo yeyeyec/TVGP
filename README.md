@@ -30,6 +30,8 @@ experiments/
 sampler_comparison/    SMC and RJ-MCMC on a common tree space (Section 4.2), official tgp chains
                        (Supplement C.6), exact tree posterior (Supplement C.9)
 storm_surge/           SVecchia, laGP, JGP, and DGP VEC for the storm-surge application (Section 5)
+figures/               one script per figure of the paper; figures/data/ holds their inputs, and
+                       the extract_* scripts rebuild these inputs from new runs
 vendor/                third-party code: JumpGaussianProcess (JGP), SPGP, scaled Vecchia
 ```
 
@@ -42,6 +44,8 @@ vendor/                third-party code: JumpGaussianProcess (JGP), SPGP, scaled
   `ramcmc`, and its BRISC sources in `vendor/SPGP/BRISC` compiled to `BRISC.so`.
 - JGP: Python 3.9–3.12 with the packages in `vendor/jumpgp_requirements.txt`; set
   `TVGP_BASELINE_PYTHON` (simulations) or `PYTHON_BIN` (storm surge) to that interpreter.
+- Figures: Python 3 with `matplotlib`, `pandas`, and `numpy`; R with `ggplot2` (3.4.0 or later),
+  `gridExtra`, `cowplot`, `scales`, and, for Figures 5 and S.6, `mgcv`, `princurve`, and `maps`.
 
 ## Quick start
 
@@ -103,6 +107,34 @@ The storm-surge settings of TVGP (inverse-gamma covariance priors, at most twelv
 per node, parent warm starts, and the optimizer tolerances of Supplementary Section B.1) are set
 in `tvgp_settings()` in `R/fit_tvgp.R`; storm-surge fits use C++ threads instead of forked
 processes (`options(tvgp.parallel_backend = "threads")`).
+
+## Figures
+
+Each script in `figures/` draws one figure of the paper into `results/figures/`; it can be run
+from any directory, and its optional arguments are the input folder and the output folder.
+`figures/data/` holds the inputs of the figures in the paper, namely the scores, sampler
+diagnostics, and chain traces of the runs above. The `extract_*` scripts rebuild these inputs from
+new runs of the commands above (default folder `results/`). Figures 5 and S.6 summarize the
+storm-surge simulations and need `STORMSURGE_DATA_PATH`.
+
+| Figure | Script | Input in `figures/data/` | Rebuild the input |
+|---|---|---|---|
+| 1 | `figure1.py` | `figure1/` | `Rscript figures/extract_figure1.R`, after the `fit` and `evaluate` commands of Figure 1 |
+| 2 | `figure2.py` | `figure2/` | `python3 figures/extract_figure2.py` |
+| 3, 4 | `figures3_4.py` | `figures3_4/` | `python3 figures/extract_figures3_4.py` |
+| 5 | `figure5.R` | none (storm-surge data) | |
+| 6 | `figure6.R` | `figure6/` | `Rscript figures/extract_figure6.R` |
+| S.1 | `figureS1.R` | `figureS1/` | `Rscript figures/extract_figureS1.R` |
+| S.2 | `figureS2.py` | `figureS2/` | `Rscript figures/extract_figureS2.R` |
+| S.3 | `figureS3.py` | `figureS3/` | none: `python3 figures/figureS3.py results/official_tgp` reads the chains directly |
+| S.4 | `figureS4.py` | `figureS4/` | `Rscript figures/extract_figureS4.R` (needs `STORMSURGE_DATA_PATH`) |
+| S.5 | `figureS5.R` | `figureS5/` | `Rscript figures/extract_figureS5.R` |
+| S.6 | `figureS6.R` | none (storm-surge data) | |
+| S.7 | `figureS7.py` | `figureS7/` | none: `python3 figures/figureS7.py <dir>` reads the `--out` folder of the Supplement C.10 commands |
+| S.8 | `figureS8.py` | `figureS8/` | `python3 figures/extract_figureS8.py` |
+
+The figures in the paper were drawn with Matplotlib 3.6.1 and ggplot2 3.4.0; later versions give
+the same figures up to small shifts of the text.
 
 ## Storm-surge data
 
