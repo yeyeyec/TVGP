@@ -106,8 +106,8 @@ processes (`options(tvgp.parallel_backend = "threads")`).
 
 ## Storm-surge data
 
-The 56,277 ADCIRC simulations of Ma et al. (2022) are not distributed with this code. With
-access to the archive, set `STORMSURGE_DATA_PATH` to an `.RData` file containing
+The 56,277 ADCIRC simulations of Ma et al. (2022) are not distributed with this code due to the large file size and data-sharing restrictions. 
+With access to the archive, set `STORMSURGE_DATA_PATH` to an `.RData` file containing
 
 - `dat`: runs × locations matrix of peak surge elevation (m),
 - `inputs`: runs × 7 matrix (ΔP, R_p, V_f, θ, B, landfall longitude, landfall latitude),
