@@ -1,5 +1,5 @@
 # Figure 5: empirical mean and variance of peak surge elevation at location 500 over 18 x 18 quantile
-# bins of pressure deficit and landfall longitude, from all runs in STORMSURGE_DATA_PATH (see README);
+# bins of pressure deficit and landfall longitude, from all runs in data/stormsurge_location500.rds;
 # each colour scale spans the bins of both landfall longitude and landfall latitude.
 #   Rscript figures/figure5.R [out_dir (results/figures)]
 

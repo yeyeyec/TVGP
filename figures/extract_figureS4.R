@@ -1,6 +1,6 @@
 # Input of Figure S.4: coverage and mean width of TVGP 95% latent intervals by quintile of pressure
 # deficit and of landfall longitude, per replication, from predictions.rds of `Rscript experiments/run.R
-# <storm_n10000|storm_full> tvgp <rep>` (rep 1-10) and the test runs in STORMSURGE_DATA_PATH.
+# <storm_n10000|storm_full> tvgp <rep>` (rep 1-10) and the test runs in data/stormsurge_location500.rds.
 #   Rscript figures/extract_figureS4.R [results_dir (results)] [out_dir (figures/data/figureS4)]
 
 args <- commandArgs(trailingOnly = TRUE)

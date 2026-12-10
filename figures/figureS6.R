@@ -1,6 +1,6 @@
 # Figure S.6: (a) five bins of landfall locations along a principal curve through the unique landfall
 # locations; (b) empirical semivariograms, per bin, of the residuals of an additive model of peak surge
-# at location 500 in the seven storm inputs. Both are computed from STORMSURGE_DATA_PATH (see README).
+# at location 500 in the seven storm inputs. Both are computed from data/stormsurge_location500.rds.
 #   Rscript figures/figureS6.R [out_dir (results/figures)]
 
 suppressPackageStartupMessages({

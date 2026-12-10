@@ -1,8 +1,8 @@
 # Shared helpers for the storm-surge comparators (Section 5.2 and Supplement C.7).
 # STORM_HOLDOUT selects the holdout design: "random" (default; Table 3) or "grouped"
 # (all landfall realizations of a storm design held out together). Results are written to
-# results/storm_surge/<holdout>/ unless STORM_OUTPUT is set. The data are not distributed;
-# STORMSURGE_DATA_PATH must point to the storm-surge .RData file (see README.md).
+# results/storm_surge/<holdout>/ unless STORM_OUTPUT is set. The data are read from
+# data/stormsurge_location500.rds (see README.md).
 
 experiment_root <- function() {
   file_arg <- grep("^--file=", commandArgs(trailingOnly = FALSE), value = TRUE)

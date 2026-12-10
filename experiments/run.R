@@ -29,7 +29,8 @@
 #             --data-file F   read the dataset (X, y, Xt, truth) from the .rds file F instead of
 #                             generating it, e.g. the stored storm-surge split of a fitted run
 #
-# Storm surge requires STORMSURGE_DATA_PATH (see README); its competitors are in storm_surge/.
+# Storm surge reads data/stormsurge_location500.rds (see README); its competitors are in
+# storm_surge/.
 
 args <- commandArgs(trailingOnly = TRUE)
 if (length(args) < 3L) stop("Usage: Rscript experiments/run.R <experiment> <method> <rep> [options]")

@@ -7,8 +7,9 @@
 #
 #   Rscript sampler_comparison/exact.R sim1 [--runs DIR] [--cores C] [--out DIR] [--toy] [--smc N]
 #
-# DIR holds sim1/rep001..rep010/<smc|rjmcmc>/sampler_result.rds written by
-# `sampler_comparison/run.R fit`. --smc N also runs one SMC with N particles on the same target
+# DIR holds sim1/run001..run010/<smc|rjmcmc>/sampler_result.rds written by
+# `sampler_comparison/run.R fit` (results/sampler_comparison by default; folders named
+# rep001..rep010 are read as well). --smc N also runs one SMC with N particles on the same target
 # (used with --toy, where no saved runs exist). The 10-dimensional tree space is too large to
 # enumerate.
 
@@ -215,8 +216,9 @@ partition_cache <- new.env(hash = TRUE, parent = emptyenv())
 # 5. Sampler estimates from saved runs and, optionally, from a new SMC run.
 results <- list()
 if (!is.na(runs)) for (r in 1:10) for (method in c("smc", "rjmcmc")) {
-  f <- file.path(runs, example, sprintf("rep%03d", r), method, "sampler_result.rds")
-  if (!file.exists(f)) next
+  f <- file.path(runs, example, sprintf(c("run%03d", "rep%03d"), r), method, "sampler_result.rds")
+  f <- f[file.exists(f)][1L]
+  if (is.na(f)) next
   rc <- readRDS(file.path(dirname(f), "run_config.rds"))
   same <- c(data = identical(rc$data_hash, digest::digest(data, "sha256")),
             config = identical(rc$config[setdiff(names(cfg), "parallel_cores")],

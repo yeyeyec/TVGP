@@ -126,15 +126,29 @@ simulate_exact_zero <- function(experiment, rep, n = 300L, n_test = 1000L) {
 }
 
 # ---------------------------------------------------------------------------
-# Storm surge (Section 5). The ADCIRC archive is not distributed with this code.
-# STORMSURGE_DATA_PATH must point to an .RData file containing
+# Storm surge (Section 5). The paper uses location 500 of the ADCIRC archive.
+# data/stormsurge_location500.rds holds list(X, y, location): X, the 56,277 runs x 7 inputs
+# (Delta P, R_p, V_f, theta, B, landfall lon, landfall lat) in archive order; y, the peak surge
+# elevation (m) at location 500; location, its longitude and latitude.
+# data/stormsurge_location500.csv.gz holds the same runs as text. Other locations need the
+# archive: set STORMSURGE_DATA_PATH to an .RData file containing
 #   dat        runs x locations matrix of peak surge elevation (m),
-#   inputs     runs x 7 matrix (Delta P, R_p, V_f, theta, B, landfall lon, landfall lat),
+#   inputs     runs x 7 matrix of the inputs above,
 #   lonlat.sub locations x 2 matrix of longitude and latitude.
-# The paper uses location 500.
 # ---------------------------------------------------------------------------
+.storm_data_dir <- local({
+  files <- vapply(sys.frames(), function(f) if (is.null(f$ofile)) "" else f$ofile, "")
+  files <- files[basename(files) == "datasets.R"]
+  root <- if (length(files)) dirname(dirname(normalizePath(tail(files, 1L), mustWork = TRUE))) else "."
+  file.path(root, "data")
+})
+
 load_storm_location <- function(path = Sys.getenv("STORMSURGE_DATA_PATH"), location = 500L) {
-  if (!nzchar(path) || !file.exists(path)) stop("Set STORMSURGE_DATA_PATH to the storm-surge .RData file.")
+  if (!nzchar(path)) {
+    if (location != 500L) stop("data/ holds location 500 only; set STORMSURGE_DATA_PATH to the archive.")
+    return(readRDS(file.path(.storm_data_dir, "stormsurge_location500.rds")))
+  }
+  if (!file.exists(path)) stop("STORMSURGE_DATA_PATH does not name a file: ", path)
   e <- new.env()
   load(path, envir = e)
   list(X = as.matrix(e$inputs), y = as.numeric(e$dat[, location]),
@@ -277,6 +291,12 @@ make_dataset <- function(experiment, rep, size = NULL) {
   } else if (startsWith(experiment, "storm_")) {
     d <- storm_split(load_storm_location(), rep, full = experiment == "storm_full")
   } else stop("No generator for ", experiment)
+  if (startsWith(experiment, "storm_") && !is.null(size)) {   # first n training and nt test runs
+    tr <- seq_len(min(n, nrow(d$X))); te <- seq_len(min(nt, nrow(d$Xt)))
+    for (f in intersect(c("y", "train_id", "train_group_id"), names(d))) d[[f]] <- d[[f]][tr]
+    for (f in intersect(c("truth", "test_id", "test_group_id"), names(d))) d[[f]] <- d[[f]][te]
+    d$X <- d$X[tr, , drop = FALSE]; d$Xt <- d$Xt[te, , drop = FALSE]
+  }
   colnames(d$X) <- colnames(d$Xt) <- paste0("x", seq_len(ncol(d$X)))
   d$experiment <- experiment; d$rep <- rep; d$m <- spec$m
   d
