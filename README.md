@@ -220,7 +220,8 @@ memory, so the 20 TVGP fits take 46 hours on one machine. Each competitor script
 replications in one job; on 16 cores this took 3.0 hours for SVecchia, 2.7 hours for laGP, and
 3.6 hours for JGP, and Table 3 gives their times per fit. The DGP VEC fit takes 13 hours.
 Competitor outputs go to `results/storm_surge/random/<svecchia|lagp|jgp|dgp_vec>/<n10000|full>/rep<NNN>/`.
-Table 3 gives the means over replications of the scores in `metrics.csv` (for TVGP, the row with
+Table 3 gives the means over replications of the scores in `metrics.csv` (for JGP,
+`jgp_<n10000|full>_rep<NNN>_metrics.csv`; for TVGP, the row with
 `prediction_mode` equal to `pointwise` and `group` equal to `all`); with 50,649 training runs,
 the JGP CRPS, coverage, and width exclude the replication whose predictive variances diverge.
 Figure 5 is drawn from `data/` in a few seconds, and Figure 6 from the TVGP fits.
@@ -351,6 +352,8 @@ the same figures up to small shifts of the text.
 - The fits of Sections 4.3–4.4 and Supplementary Sections C.2–C.4 used the jointly robust prior
   on g > 0, which `--jr 0.2,1,0` selects. Without this option, g is bounded below by 10^-6, as in
   Section 4.2 and the other supplementary experiments. Reruns of the commands of Sections 4.3
-  and 4.4 reproduced the paper's TVGP scores to within 1e-7; without the option, the
+  and 4.4 reproduced the paper's TVGP scores to within 2e-7; without the option, the
   10-dimensional coverage changes in the third digit.
+- Reruns of the Section 5 commands from `data/` reproduced the TVGP, SVecchia, and laGP scores
+  of Table 3 exactly and the JGP scores to the third decimal place.
 - Third-party code in `vendor/` keeps its own license and provenance files.
