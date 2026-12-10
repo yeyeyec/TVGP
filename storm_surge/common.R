@@ -31,8 +31,9 @@ data_grid <- function() {
 load_experiment_data <- function(data_version, rep) {
   prefix <- if (holdout() == "grouped") "storm_grouped_" else "storm_"
   data <- make_dataset(paste0(prefix, data_version), as.integer(rep))
-  # Row-level design groups; the tuning splits of laGP and JGP keep groups intact.
-  data$source_ids <- list(train_row_group_id = data$train_group_id)
+  # Row-level design groups (the tuning splits of laGP and JGP keep groups intact) and the test
+  # rows, whose ids are saved with the predictions.
+  data$source_ids <- list(train_row_group_id = data$train_group_id, test_id = data$test_id)
   data$data_version <- data_version
   data$rep <- as.integer(rep)
   data
