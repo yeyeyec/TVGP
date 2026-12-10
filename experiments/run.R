@@ -12,7 +12,8 @@
 # rep         replication 1-10; it sets the data seed and the fitting seeds.
 # options     --particles N   number of SMC particles (default 5000; Supplement C.2 varies it)
 #             --cores C       CPU cores (default 16)
-#             --jr a,b,g_min  jointly robust prior settings (default 0.2,1,1e-6; Supplement C.5)
+#             --jr a,b,g_min  jointly robust prior settings (default 0.2,1,1e-6; Supplement C.5);
+#                             0.2,1,0 leaves g unbounded below, as in Sections 4.3 and 4.4
 #             --out DIR       output folder (default results/<experiment>/<method>/rep<rep>)
 #             --size n,nt     smaller training and test sets, for a quick check of the setup
 #             --data-rep R    dataset replication, when it differs from rep (Supplement C.2 fits

@@ -105,7 +105,8 @@ repeats the same fit. The command writes `metrics.csv` (RMSE, CRPS, coverage and
 95% latent intervals, and fitting and prediction times) and `predictions.rds`, and for TVGP also
 `fitted_population.rds` and the SMC diagnostics, to `results/<experiment>/<method>/rep<NNN>/`
 (`<NNN>` = 001, …, 010; or `--out`). The paper reports means over the ten replications. Run all commands from the
-top folder of this repository.
+top folder of this repository. The option `--jr 0.2,1,0` in the commands of Sections 4.3 and 4.4 selects the
+jointly robust prior used for those fits (see Notes).
 
 To check the setup, add `--size 400,100` to any `experiments/run.R` command, which fits 400
 training and predicts 100 test inputs. On 4 cores, `sim1 tvgp 1 --size 400,100` took
@@ -145,13 +146,13 @@ of Supplementary Section B.6, the SMC fit took 0.74 and 60 minutes (16 cores) an
 for n in 500 1000 2000; do
   for method in tvgp treed_dense global_vecchia global_dense; do
     for rep in $(seq 1 10); do
-      Rscript experiments/run.R ablation_n$n $method $rep --cores 4
+      Rscript experiments/run.R ablation_n$n $method $rep --cores 4 --jr 0.2,1,0
     done
   done
 done
 for rep in $(seq 1 10); do          # n = 10,000; the TVGP fits are those of Figure 3
-  Rscript experiments/run.R sim1 tvgp $rep --cores 4
-  Rscript experiments/run.R sim1 global_vecchia $rep --cores 4
+  Rscript experiments/run.R sim1 tvgp $rep --cores 4 --jr 0.2,1,0
+  Rscript experiments/run.R sim1 global_vecchia $rep --cores 4 --jr 0.2,1,0
 done
 python3 figures/extract_figure2.py && python3 figures/figure2.py
 ```
@@ -166,14 +167,14 @@ the same runs.
 ```bash
 for rep in $(seq 1 10); do
   # Figure 3, two-dimensional example
-  Rscript experiments/run.R sim1 tvgp $rep --cores 4
+  Rscript experiments/run.R sim1 tvgp $rep --cores 4 --jr 0.2,1,0
   Rscript experiments/run.R sim1 tgp $rep --cores 16
   Rscript experiments/run.R sim1 spgp $rep --cores 16
   Rscript experiments/run.R sim1 deepgp $rep --cores 16
   Rscript experiments/run.R sim1 scaled_vecchia $rep --cores 4
   Rscript experiments/run.R sim1 jumpgp $rep --cores 4
   # Figure 4, 10-dimensional example
-  Rscript experiments/run.R ns10_axis tvgp $rep --cores 16
+  Rscript experiments/run.R ns10_axis tvgp $rep --cores 16 --jr 0.2,1,0
   Rscript experiments/run.R ns10_axis tgp $rep --cores 16
   Rscript experiments/run.R ns10_axis deepgp $rep --cores 4
   Rscript experiments/run.R ns10_axis scaled_vecchia $rep --cores 4
@@ -233,9 +234,9 @@ go to the default folders unless `--out` is given.
 |---|---|---|---|
 | B.6, CPU time | the `fit` commands of Section 4.2 | 40 fits | see Section 4.2 |
 | C.1, SMC diagnostics | none: `Rscript figures/extract_figureS1.R` reads the TVGP fits of Figure 3 | | |
-| C.2, number of particles | `Rscript experiments/run.R sim1 tvgp <seed> --data-rep 1 --particles <N> --cores 4 --out results/particles/N<N>/rep<NNN>` for N = 30, 50, 100, 250, 500, 1000, 2000, 5000 and seeds 1–10 | 80 fits | 8.8–11.3 min per fit (4) |
-| C.3, smooth example | `Rscript experiments/run.R smooth2d <method> <rep>` for the six methods of Figure 3 | 60 fits | per fit: TVGP 25.9 min (4), TGP 11.7 h, SPGP 16.7 h, DGP VEC 7.5 h, SVecchia 7.7 min (4), JGP 0.8 min (4) |
-| C.4, oblique transitions | `Rscript experiments/run.R ns10_rotated <method> <rep>` for the five methods of Figure 4 | 50 fits | per fit: TVGP 2.8 h (4), TGP 4.4 h, DGP VEC 18.7 h, SVecchia 33.8 min (4), JGP 1.3 min (4) |
+| C.2, number of particles | `Rscript experiments/run.R sim1 tvgp <seed> --data-rep 1 --particles <N> --cores 4 --jr 0.2,1,0 --out results/particles/N<N>/rep<NNN>` for N = 30, 50, 100, 250, 500, 1000, 2000, 5000 and seeds 1–10 | 80 fits | 8.8–11.3 min per fit (4) |
+| C.3, smooth example | `Rscript experiments/run.R smooth2d <method> <rep>` for the six methods of Figure 3, with `--jr 0.2,1,0` for TVGP | 60 fits | per fit: TVGP 25.9 min (4), TGP 11.7 h, SPGP 16.7 h, DGP VEC 7.5 h, SVecchia 7.7 min (4), JGP 0.8 min (4) |
+| C.4, oblique transitions | `Rscript experiments/run.R ns10_rotated <method> <rep>` for the five methods of Figure 4, with `--jr 0.2,1,0` for TVGP | 50 fits | per fit: TVGP 2.8 h (4), TGP 4.4 h, DGP VEC 18.7 h, SVecchia 33.8 min (4), JGP 1.3 min (4) |
 | C.5, jointly robust prior | `Rscript experiments/run.R sim1 tvgp <rep> --jr <a>,<b>,<g_min> --cores 16 --out results/jr/<a>_<b>_<g_min>/rep<NNN>` for the default (0.2, 1, 1e-6) and for (0.05, 1, 1e-6), (0.5, 1, 1e-6), (0.2, 0.5, 1e-6), (0.2, 2, 1e-6), (0.2, 1, 1e-8), (0.2, 1, 1e-4) | 70 fits | 4.1 min per fit (16) |
 | C.6, TGP chains | `Rscript sampler_comparison/official_tgp.R fit <sim1\|ns10_axis> <chain>` for chains 1–10, then `Rscript sampler_comparison/official_tgp.R summarize <sim1\|ns10_axis>` | 20 chains | 11.8 h (two-dimensional) and 15.3 h (10-dimensional) per chain, at most 21 h; a chain uses one core |
 | C.7, storm-surge diagnostics | none: `Rscript figures/extract_figureS4.R` reads the TVGP fits of Table 3 | | |
@@ -347,9 +348,9 @@ the same figures up to small shifts of the text.
 - The data-generating functions reproduce the paper's designs exactly; responses agree up to
   floating-point rounding across platforms. The storm-surge training and test sets built from
   `data/` are identical to those of the paper's runs.
-- `tvgp/tvgp_smc.R` merges the versions used for the different experiments. The fits of
-  Sections 4.3–4.4 and Supplementary Sections C.2–C.4 used an earlier version that normalized
-  the jointly robust prior on g > 0 and optimized log g; this version normalizes the prior on
-  g ≥ g_min and optimizes log(g − g_min), as described in the paper. With g_min = 1e-6, leaf
-  log marginal likelihoods from the two versions differed by less than 1e-4 in our checks.
+- The fits of Sections 4.3–4.4 and Supplementary Sections C.2–C.4 used the jointly robust prior
+  on g > 0, which `--jr 0.2,1,0` selects. Without this option, g is bounded below by 10^-6, as in
+  Section 4.2 and the other supplementary experiments. Reruns of the commands of Sections 4.3
+  and 4.4 reproduced the paper's TVGP scores to within 1e-7; without the option, the
+  10-dimensional coverage changes in the third digit.
 - Third-party code in `vendor/` keeps its own license and provenance files.

@@ -133,8 +133,8 @@ TVGP_jr_log_normalizer <- local({
   cache <- new.env(parent = emptyenv())
   function(a, b, C, g_min) {
     d <- length(C)
-    if (any(!is.finite(C)) || any(C <= 0) || !is.finite(g_min) || g_min <= 0)
-      stop("JR requires positive coordinate scales and a fixed positive g_min.")
+    if (any(!is.finite(C)) || any(C <= 0) || !is.finite(g_min) || g_min < 0)
+      stop("JR requires positive coordinate scales and a fixed nonnegative g_min.")
     key <- paste(d, sprintf("%.17g", c(a, b, g_min)), collapse = ":")
     if (!exists(key, cache, inherits = FALSE)) {
       c <- b * g_min
@@ -237,8 +237,8 @@ TVGP_cov_prior_spec <- function(
   )
   a <- as.numeric(get_control("jr_a", 0.2))
   g_min <- as.numeric(get_control("g_min", 1e-6))
-  if (length(g_min) != 1L || !is.finite(g_min) || g_min <= 0)
-    stop("g_min must be one fixed positive value.")
+  if (length(g_min) != 1L || !is.finite(g_min) || g_min < 0)
+    stop("g_min must be one fixed nonnegative value.")
   if (definition != "gu_2019") stop("Truncated JR uses the Gu (2019) definition.")
   b_default <- if (definition == "gu_2019") 1 else n^(-1 / d) * (a + d)
   b <- as.numeric(get_control("jr_b", b_default))

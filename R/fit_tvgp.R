@@ -4,9 +4,11 @@
 write_csv <- function(x, path) utils::write.csv(x, path, row.names = FALSE, na = "")
 
 # Settings used in the paper. Storm surge uses the inverse-gamma covariance prior and the
-# optimizer settings of Supplementary Section B.1; all other experiments use the truncated
-# jointly robust prior (a = 0.2, b = 1, g_min = 1e-6). The minimum leaf size equals m unless
-# it is given separately (the conditioning-set study varies m with the leaf size held at 30).
+# optimizer settings of Supplementary Section B.1; the other experiments use the jointly robust
+# prior with a = 0.2 and b = 1. By default the nugget g is bounded below by g_min = 1e-6. The
+# fits of Sections 4.3 and 4.4 and Supplementary Sections C.2-C.4 used g > 0 without a bound,
+# which experiments/run.R selects with --jr 0.2,1,0. The minimum leaf size equals m unless it
+# is given separately (the conditioning-set study varies m with the leaf size held at 30).
 tvgp_settings <- function(experiment, rep, m = 30L, n_particles = 5000L, cores = 16L,
                           min_leaf_size = NULL) {
   s <- list(n_particles = as.integer(n_particles), m = as.integer(m), nu = 2.5,
